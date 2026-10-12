@@ -400,8 +400,78 @@ function skeletonCards(count = 6) {
   return Array.from({ length: count }, () => '<div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>').join("");
 }
 
-function categoryMarkup(genres) {
-  return `<section class="genre-section"><div class="section-heading"><div><span class="eyebrow">PICK YOUR MOOD</span><h2>Explore genres</h2></div></div><div class="genre-grid">${genres.slice(0, 12).map((genre, index) => `<a class="genre-tile genre-${index % 6}" href="#/genre/${genre.id}?name=${encodeURIComponent(genre.name)}"><span>${escapeHtml(genre.name)}</span><span class="genre-arrow">↗</span></a>`).join("")}</div></section>`;
+async function categoryMarkup(movieGenres, tvGenres, mediaSamples) {
+  const categories = new Map();
+  for (const genre of movieGenres) {
+    categories.set(genre.name.toLowerCase(), { name: genre.name, movieId: genre.id, tvId: null });
+  }
+  for (const genre of tvGenres) {
+    const key = genre.name.toLowerCase();
+    const targetKeys = key === "action & adventure"
+      ? ["action", "adventure"]
+      : key === "sci-fi & fantasy"
+        ? ["science fiction", "fantasy"]
+        : [key];
+    for (const canonicalKey of targetKeys) {
+      const category = categories.get(canonicalKey) || {
+        name: canonicalKey === "science fiction" ? "Sci-Fi" : genre.name,
+        movieId: null,
+        tvId: null
+      };
+      if (canonicalKey === "science fiction") category.name = "Sci-Fi";
+      category.tvId = genre.id;
+      categories.set(canonicalKey, category);
+    }
+  }
+
+  const preferredOrder = ["action", "adventure", "animation", "comedy", "crime", "documentary", "drama", "fantasy", "horror", "mystery", "romance", "science fiction", "thriller"];
+  const mergedGenres = [...categories.entries()]
+    .sort(([keyA], [keyB]) => {
+      const orderA = preferredOrder.indexOf(keyA);
+      const orderB = preferredOrder.indexOf(keyB);
+      return (orderA === -1 ? Number.MAX_SAFE_INTEGER : orderA) - (orderB === -1 ? Number.MAX_SAFE_INTEGER : orderB);
+    })
+    .map(([, genre]) => genre);
+  const usedBackdrops = new Set();
+  const images = await Promise.all(mergedGenres.map(async (genre) => {
+    const samples = mediaSamples
+      .filter((item) => item.backdrop_path && Array.isArray(item.genre_ids))
+      .filter((item) => {
+        const mediaType = item.media_type || (item.first_air_date ? "tv" : "movie");
+        const genreId = mediaType === "tv" ? genre.tvId : genre.movieId;
+        return genreId && item.genre_ids.includes(genreId);
+      })
+      .sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    const distinctSample = samples.find((item) => !usedBackdrops.has(item.backdrop_path)) || samples[0];
+    if (distinctSample) {
+      usedBackdrops.add(distinctSample.backdrop_path);
+      return distinctSample.backdrop_path;
+    }
+
+    try {
+      const endpoint = genre.movieId ? "/discover/movie" : "/discover/tv";
+      const genreId = genre.movieId || genre.tvId;
+      const data = await api(endpoint, { with_genres: genreId, sort_by: "popularity.desc", page: 1 });
+      const result = data.results?.find((item) => item.backdrop_path && !usedBackdrops.has(item.backdrop_path))
+        || data.results?.find((item) => item.backdrop_path);
+      if (!result) return "";
+      usedBackdrops.add(result.backdrop_path);
+      return result.backdrop_path;
+    } catch (error) {
+      console.error(`Unable to load ${genre.name} genre imagery:`, error);
+      return "";
+    }
+  }));
+
+  const cards = mergedGenres.map((genre, index) => {
+    const image = images[index] ? imageUrl(images[index], "w780") : "";
+    const params = new URLSearchParams({ name: genre.name });
+    if (genre.tvId) params.set("tv", genre.tvId);
+    return `<a class="genre-tile genre-${index % 6}" href="#/genre/${genre.movieId || 0}?${params}" style="${image ? `--genre-image:url('${image}')` : ""}" aria-label="Explore ${escapeHtml(genre.name)} movies and shows">
+      <span class="genre-tile-copy"><span class="genre-tile-kicker">EXPLORE</span><span class="genre-tile-name">${escapeHtml(genre.name)}</span></span><span class="genre-arrow" aria-hidden="true">↗</span>
+    </a>`;
+  }).join("");
+  return `<section class="genre-section" aria-labelledby="genre-section-title"><div class="section-heading"><div><span class="eyebrow">PICK YOUR MOOD</span><h2 id="genre-section-title">Explore Genres</h2></div><p class="genre-section-note">Find your next favorite story</p></div><div class="genre-grid">${cards}</div></section>`;
 }
 
 function configPanel() {
@@ -423,10 +493,11 @@ async function renderHome() {
   }
   page.innerHTML = `<div class="hero-skeleton"></div>${suggestionStrip()}<section class="content-row"><div class="section-heading"><div><span class="eyebrow">RIGHT NOW</span><h2>Trending this week</h2></div></div><div class="movie-rail">${skeletonCards()}</div></section>`;
   try {
-    const [trending, popularTv, movieGenres, popularMovies, topRated, indiaMovies, worldMovies, indiaShows, worldShows] = await Promise.all([
+    const [trending, popularTv, movieGenres, tvGenres, popularMovies, topRated, indiaMovies, worldMovies, indiaShows, worldShows] = await Promise.all([
       api("/trending/all/week"),
       api("/tv/popular"),
       api("/genre/movie/list"),
+      api("/genre/tv/list"),
       api("/movie/popular"),
       api("/movie/top_rated"),
       api("/discover/movie", { region: "IN", sort_by: "popularity.desc", page: 1 }),
@@ -444,7 +515,18 @@ async function renderHome() {
     }).slice(0, 5);
     heroIndex = 0;
     const hero = heroItems[0];
-    page.innerHTML = `${hero ? heroMarkup(hero) : ""}${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in India", indiaMovies.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in the World", worldMovies.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in India", indiaShows.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in the World", worldShows.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${categoryMarkup(movieGenres.genres || [])}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
+    const mediaSamples = [
+      ...(trending.results || []),
+      ...(popularTv.results || []).map((item) => ({ ...item, media_type: "tv" })),
+      ...(popularMovies.results || []).map((item) => ({ ...item, media_type: "movie" })),
+      ...(topRated.results || []).map((item) => ({ ...item, media_type: "movie" })),
+      ...(indiaMovies.results || []).map((item) => ({ ...item, media_type: "movie" })),
+      ...(worldMovies.results || []).map((item) => ({ ...item, media_type: "movie" })),
+      ...(indiaShows.results || []).map((item) => ({ ...item, media_type: "tv" })),
+      ...(worldShows.results || []).map((item) => ({ ...item, media_type: "tv" }))
+    ];
+    const genresSection = await categoryMarkup(movieGenres.genres || [], tvGenres.genres || [], mediaSamples);
+    page.innerHTML = `${hero ? heroMarkup(hero) : ""}${genresSection}${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in India", indiaMovies.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in the World", worldMovies.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in India", indiaShows.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in the World", worldShows.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
     bindHero();
     scheduleHeroAutoplay();
     initializeCarousels();
@@ -625,7 +707,7 @@ async function renderSearch(query, pageNumber = 1) {
   } catch (error) { setError(error); }
 }
 
-async function renderGenre(genreId, name, pageNumber = 1) {
+async function renderGenre(genreId, name, pageNumber = 1, tvGenreId = "") {
   setActiveNav("");
   if (!apiKey) { page.innerHTML = configPanel(); return; }
   if (pageNumber === 1) setLoading(`Finding ${name} titles...`);
@@ -634,12 +716,24 @@ async function renderGenre(genreId, name, pageNumber = 1) {
     if (button) { button.disabled = true; button.textContent = "Loading..."; }
   }
   try {
-    const data = await api("/discover/movie", { with_genres: genreId, sort_by: "popularity.desc", page: pageNumber });
+    const requests = [];
+    const hasMovieGenre = genreId && genreId !== "0";
+    if (hasMovieGenre) requests.push(api("/discover/movie", { with_genres: genreId, sort_by: "popularity.desc", page: pageNumber }));
+    if (tvGenreId) requests.push(api("/discover/tv", { with_genres: tvGenreId, sort_by: "popularity.desc", page: pageNumber }));
+    const data = await Promise.all(requests);
+    const movieData = hasMovieGenre ? data[0] : { results: [], total_pages: 0 };
+    const tvData = tvGenreId ? data[hasMovieGenre ? 1 : 0] : null;
+    const results = [
+      ...(movieData.results || []).map((item) => ({ ...item, media_type: "movie" })),
+      ...(tvData?.results || []).map((item) => ({ ...item, media_type: "tv" }))
+    ].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    const totalPages = Math.max(movieData.total_pages || 0, tvData?.total_pages || 0);
     if (pageNumber > 1 && document.querySelector(".listing-grid")) {
-      document.querySelector(".listing-grid").insertAdjacentHTML("beforeend", data.results.map((item) => cardMarkup(item, "movie")).join(""));
-      updateLoadMore(data, pageNumber, { action: "genre-more", id: genreId, name });
+      document.querySelector(".listing-grid").insertAdjacentHTML("beforeend", results.map((item) => cardMarkup(item, item.media_type)).join(""));
+      updateLoadMore({ total_pages: totalPages }, pageNumber, { action: "genre-more", id: genreId, name, tvid: tvGenreId });
     } else {
-      page.innerHTML = `<section class="listing-page"><div class="listing-heading"><span class="eyebrow">EXPLORE BY MOOD</span><h1>${escapeHtml(name)}<span class="heading-period">.</span></h1><p>Stories in the ${escapeHtml(name.toLowerCase())} collection.</p></div><div class="listing-grid">${data.results.map((item) => cardMarkup(item, "movie")).join("")}</div>${data.total_pages > pageNumber ? `<button class="button button-outline load-more" data-action="genre-more" data-id="${genreId}" data-name="${escapeHtml(name)}" data-page="${pageNumber + 1}">Load more titles <span>↓</span></button>` : ""}</section>`;
+      const mediaDescription = tvGenreId ? "movies and TV shows" : "movies";
+      page.innerHTML = `<section class="listing-page"><div class="listing-heading"><span class="eyebrow">EXPLORE BY MOOD</span><h1>${escapeHtml(name)}<span class="heading-period">.</span></h1><p>Popular ${mediaDescription} in the ${escapeHtml(name.toLowerCase())} collection.</p></div><div class="listing-grid">${results.map((item) => cardMarkup(item, item.media_type)).join("")}</div>${totalPages > pageNumber ? `<button class="button button-outline load-more" data-action="genre-more" data-id="${escapeHtml(genreId)}" data-tvid="${escapeHtml(tvGenreId)}" data-name="${escapeHtml(name)}" data-page="${pageNumber + 1}">Load more titles <span>↓</span></button>` : ""}</section>`;
     }
   } catch (error) { setError(error); }
 }
@@ -783,7 +877,7 @@ function navigate() {
     const term = query.get("q") || "";
     searchInput.value = term;
     renderSearch(term);
-  } else if (path.startsWith("/genre/")) renderGenre(path.split("/")[2], query.get("name") || "Genre");
+  } else if (path.startsWith("/genre/")) renderGenre(path.split("/")[2], query.get("name") || "Genre", 1, query.get("tv") || "");
   else if (path.startsWith("/watch/")) {
     const [, , type, id] = path.split("/");
     renderWatch(type, id, query.get("season"), query.get("episode"));
@@ -834,7 +928,7 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "load-more") renderCollection(target.dataset.type, Number(target.dataset.page));
   if (action === "search-more") renderSearch(target.dataset.query, Number(target.dataset.page));
-  if (action === "genre-more") renderGenre(target.dataset.id, target.dataset.name, Number(target.dataset.page));
+  if (action === "genre-more") renderGenre(target.dataset.id, target.dataset.name, Number(target.dataset.page), target.dataset.tvid || "");
   if (action === "language-more") renderLanguage(target.dataset.id, target.dataset.name, Number(target.dataset.page));
 });
 

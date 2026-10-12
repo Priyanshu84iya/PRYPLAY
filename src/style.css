@@ -1549,3 +1549,129 @@ body {
   .top-ten-poster { width: calc(100% - 35px); margin-left: 35px; }
   .top-ten-card-meta { width: calc(100% - 35px); margin-left: 35px; }
 }
+
+/* Early-homepage cinematic genre discovery */
+.genre-section {
+  width: min(1440px, 100%);
+  padding: 20px var(--page-gutter) 18px;
+  scroll-margin-top: 90px;
+}
+
+.hero + .genre-section { padding-top: 14px; }
+.genre-section .section-heading { margin-bottom: 14px; }
+.genre-section .section-heading h2 { font-size: clamp(22px, 2.4vw, 29px); letter-spacing: -.9px; }
+.genre-section-note { margin: 0; color: #9697a0; font-size: 11px; }
+
+.genre-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.genre-tile {
+  min-height: 0;
+  aspect-ratio: 16 / 8.4;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 13px 14px;
+  border: 1px solid rgba(255,255,255,.11);
+  border-radius: 9px;
+  background-color: #17181d;
+  background-image: linear-gradient(0deg, rgba(5,6,8,.9) 0%, rgba(5,6,8,.48) 50%, rgba(5,6,8,.13) 100%), var(--genre-image);
+  background-size: cover;
+  background-position: center;
+  color: #fff;
+  isolation: isolate;
+  transition: transform .26s ease, border-color .26s ease, box-shadow .26s ease;
+}
+
+.genre-tile::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  background: linear-gradient(0deg, rgba(5,6,8,.43), transparent 72%);
+  filter: none;
+  opacity: 0;
+  transition: opacity .26s ease;
+}
+
+.genre-tile:hover,
+.genre-tile:focus-visible {
+  z-index: 1;
+  transform: translateY(-3px);
+  border-color: rgba(255,255,255,.29);
+  box-shadow: 0 12px 27px rgba(0,0,0,.3);
+  filter: none;
+  outline: 0;
+}
+
+.genre-tile:hover::before,
+.genre-tile:focus-visible::before { opacity: 1; }
+
+.genre-tile::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(5,6,8,.9) 0%, rgba(5,6,8,.48) 50%, rgba(5,6,8,.13) 100%),
+    var(--genre-image) center/cover no-repeat;
+  transform: scale(1.001);
+  transition: transform .55s cubic-bezier(.2,.7,.2,1);
+}
+
+.genre-tile:hover::after,
+.genre-tile:focus-visible::after { transform: scale(1.075); }
+
+.genre-tile-copy { min-width: 0; display: grid; gap: 4px; }
+.genre-tile-kicker { color: rgba(255,255,255,.76); font: 700 8px "Manrope",sans-serif; letter-spacing: 1.6px; }
+.genre-tile-name { overflow: hidden; font: 700 clamp(12px, 1.15vw, 15px)/1.15 "Manrope",sans-serif; letter-spacing: -.2px; text-overflow: ellipsis; white-space: nowrap; }
+.genre-arrow { flex: 0 0 auto; align-self: flex-end; color: #fff; font-size: 16px; line-height: 1; opacity: .75; transition: transform .2s, opacity .2s; }
+.genre-tile:hover .genre-arrow { opacity: 1; transform: translate(2px,-2px); }
+
+@media (max-width: 1050px) {
+  .genre-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .genre-tile { aspect-ratio: 16 / 9; }
+}
+
+@media (max-width: 760px) {
+  .genre-section { padding: 17px 20px 13px; }
+  .hero + .genre-section { padding-top: 12px; }
+  .genre-section .section-heading { margin-bottom: 11px; }
+  .genre-section .section-heading h2 { font-size: 22px; }
+  .genre-section-note { font-size: 10px; }
+  .genre-grid {
+    display: flex;
+    gap: 10px;
+    margin-right: -20px;
+    padding: 2px 20px 12px 1px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+  }
+  .genre-grid::-webkit-scrollbar { display: none; }
+  .genre-tile {
+    flex: 0 0 clamp(142px, 39vw, 188px);
+    aspect-ratio: 1.35 / 1;
+    padding: 12px;
+    border-radius: 8px;
+    scroll-snap-align: start;
+  }
+  .genre-tile-name { font-size: 13px; }
+  .genre-tile-kicker { font-size: 7px; }
+  .genre-arrow { font-size: 14px; }
+}
+
+@media (max-width: 420px) {
+  .genre-section { padding-inline: 17px; }
+  .hero + .genre-section { padding-top: 10px; }
+  .genre-grid { margin-right: -17px; padding-right: 17px; }
+  .genre-tile { flex-basis: 42vw; }
+}
