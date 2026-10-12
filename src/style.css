@@ -1675,3 +1675,100 @@ body {
   .genre-grid { margin-right: -17px; padding-right: 17px; }
   .genre-tile { flex-basis: 42vw; }
 }
+
+/* Dedicated genre discovery and results pages */
+.genres-page { padding-top: 139px; }
+.genres-intro { position: relative; margin: 0 0 33px; }
+.genres-intro::after {
+  position: absolute;
+  z-index: -1;
+  top: -120px;
+  right: -7%;
+  width: min(52vw, 680px);
+  height: 300px;
+  content: "";
+  pointer-events: none;
+  background: radial-gradient(ellipse, rgba(127,28,41,.2), transparent 68%);
+}
+.genres-intro .eyebrow { color: var(--red); }
+.genres-intro h1 {
+  margin: 13px 0 9px;
+  font: 800 clamp(40px,5.2vw,65px)/1.05 "Manrope",sans-serif;
+  letter-spacing: -2.7px;
+}
+.genres-intro p { max-width: 560px; margin: 0; color: #a7a7b0; font-size: 13px; line-height: 1.7; }
+.genres-page-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 15px; }
+.genres-page-grid .genre-tile {
+  aspect-ratio: 1.58 / 1;
+  padding: 18px;
+  border-radius: 11px;
+}
+.genres-page-grid .genre-tile-name { font-size: clamp(15px,1.45vw,20px); }
+.genres-page-grid .genre-tile-kicker { font-size: 8px; }
+.genre-results-page .listing-heading { position: relative; }
+.genre-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 21px;
+  color: #b7b7bf;
+  font-size: 11px;
+  transition: color .2s;
+}
+.genre-back-link:hover { color: #fff; }
+.genre-back-link svg { width: 15px; height: 15px; }
+.genre-results-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  margin: -8px 0 25px;
+}
+.genre-filter {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 13px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 7px;
+  background: rgba(255,255,255,.045);
+}
+.genre-filter > span { color: #888992; font: 700 8px "Manrope",sans-serif; letter-spacing: 1.3px; }
+.genre-filter select {
+  min-width: 140px;
+  padding: 0 20px 0 0;
+  border: 0;
+  outline: 0;
+  color: #f3f3f5;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.genre-filter option { color: #f3f3f5; background: #17171b; }
+
+@media (max-width: 1050px) {
+  .genres-page-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+
+@media (max-width: 760px) {
+  .genres-page { padding-top: 108px; }
+  .genres-intro { margin-bottom: 25px; }
+  .genres-intro h1 { font-size: clamp(37px,8vw,53px); letter-spacing: -2px; }
+  .genres-intro p { max-width: 460px; font-size: 12px; }
+  .genres-page-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .genres-page-grid .genre-tile { aspect-ratio: 1.24 / 1; padding: 13px; }
+  .genres-page-grid .genre-tile-name { font-size: 14px; }
+  .genre-results-toolbar { margin-top: -4px; gap: 8px; }
+  .genre-filter { min-height: 40px; padding: 0 10px; gap: 8px; }
+  .genre-filter select { min-width: 120px; font-size: 10px; }
+}
+
+@media (max-width: 420px) {
+  .genres-page { padding-top: 97px; }
+  .genres-intro h1 { font-size: 36px; }
+  .genres-page-grid { gap: 8px; }
+  .genres-page-grid .genre-tile { aspect-ratio: 1.08 / 1; padding: 11px; }
+  .genre-filter { flex: 1 1 100%; justify-content: space-between; }
+}
