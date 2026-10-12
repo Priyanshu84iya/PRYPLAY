@@ -3,6 +3,9 @@ const IMAGE_ROOT = "https://image.tmdb.org/t/p/";
 const STORAGE_KEY = "pryplay.tmdb-api-key";
 const PLAYBACK_HISTORY_KEY = "pryplay.playback-history";
 const PINNED_HOME_SECTIONS_KEY = "pryplay.pinned-home-sections";
+const PROFILE_KEY = "pryplay.profile";
+const WEBSITE_PREFERENCES_KEY = "pryplay.website-preferences";
+const WATCHLIST_KEY = "pryplay.watchlist";
 const ENV_API_KEY = import.meta.env.VITE_TMDB_API_KEY?.trim() || "";
 const page = document.querySelector("#page-content");
 const modalRoot = document.querySelector("#modal-root");
@@ -27,6 +30,7 @@ let activeSearchSuggestion = -1;
 let toastTimer;
 let homeShuffleOrder = null;
 let activeHomeRows = [];
+const defaultPreferences = { theme: "dark", heroAutoplay: true, language: "en-US", contentType: "all" };
 
 const icon = (name) => {
   const paths = {
@@ -68,7 +72,7 @@ async function api(path, params = {}, options = {}) {
   if (!apiKey) throw new Error("Add your TMDB API key in settings to load titles.");
   const url = new URL(`${API_ROOT}${path}`);
   url.searchParams.set("api_key", apiKey);
-  url.searchParams.set("language", "en-US");
+  url.searchParams.set("language", readWebsitePreferences().language || "en-US");
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
   }
@@ -387,7 +391,7 @@ async function categoryMarkup(movieGenres, tvGenres, mediaSamples) {
 }
 
 function configPanel() {
-  return `<section class="connect-panel suggestion-panel"><div class="connect-orb">✦</div><span class="eyebrow">CAN'T PICK A MOVIE?</span><h1>Let us<br><span>surprise you.</span></h1><p>Get a hand-picked movie suggestion based on what's popular right now.</p><button class="button button-primary" data-action="suggest-movie">Suggest a movie <span>→</span></button><small>Connect your TMDB API key in settings to get live movie suggestions.</small><div class="suggestion-result" id="suggestion-result" aria-live="polite"></div></section>`;
+  return `<section class="connect-panel suggestion-panel"><div class="connect-orb">✦</div><span class="eyebrow">CAN'T PICK A MOVIE?</span><h1>Let us<br><span>surprise you.</span></h1><p>Get a hand-picked movie suggestion based on what's popular right now.</p><button class="button button-primary" data-action="suggest-movie">Suggest a movie <span>→</span></button><small>Add an optional TMDB API key in Website Settings to load live movie suggestions.</small><div class="suggestion-result" id="suggestion-result" aria-live="polite"></div></section>`;
 }
 
 function suggestionStrip() {
@@ -402,6 +406,95 @@ function readPlaybackHistory() {
     console.error("Unable to read PRYPLAY playback history:", error);
     return [];
   }
+}
+
+function readWebsitePreferences() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(WEBSITE_PREFERENCES_KEY) || "{}");
+    const language = ["en-US", "hi-IN", "es-ES", "ko-KR", "ja-JP", "fr-FR"].includes(stored.language)
+      ? stored.language
+      : defaultPreferences.language;
+    return {
+      ...defaultPreferences,
+      ...stored,
+      theme: stored.theme === "oled" ? "oled" : "dark",
+      heroAutoplay: stored.heroAutoplay !== false,
+      language,
+      contentType: ["all", "movie", "tv"].includes(stored.contentType) ? stored.contentType : "all"
+    };
+  } catch (error) {
+    console.error("Unable to read website preferences:", error);
+    return { ...defaultPreferences };
+  }
+}
+
+function readProfile() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
+    return {
+      name: typeof stored.name === "string" && stored.name.trim() ? stored.name.trim().slice(0, 40) : "My Profile",
+      avatar: typeof stored.avatar === "string" ? stored.avatar : "P"
+    };
+  } catch (error) {
+    console.error("Unable to read local profile:", error);
+    return { name: "My Profile", avatar: "P" };
+  }
+}
+
+function readWatchlist() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || "[]");
+    return Array.isArray(stored) ? stored.filter((item) => item?.id && ["movie", "tv"].includes(item.type)) : [];
+  } catch (error) {
+    console.error("Unable to read local watchlist:", error);
+    return [];
+  }
+}
+
+function updateProfileMenuIdentity() {
+  const profile = readProfile();
+  const avatar = document.querySelector("#profile-menu-avatar");
+  const name = document.querySelector("#profile-menu-name");
+  const button = document.querySelector("#settings-button");
+  if (avatar) avatar.textContent = profile.avatar;
+  if (name) name.textContent = profile.name;
+  if (button && profile.avatar !== "P") {
+    button.innerHTML = `<span class="profile-avatar">${escapeHtml(profile.avatar)}</span>`;
+    button.setAttribute("aria-label", `${profile.name} profile menu`);
+  }
+}
+
+function applyWebsitePreferences() {
+  const preferences = readWebsitePreferences();
+  document.body.dataset.theme = preferences.theme;
+  document.documentElement.lang = preferences.language.slice(0, 2);
+  updateProfileMenuIdentity();
+}
+
+function isWatchlisted(type, id) {
+  return readWatchlist().some((item) => item.type === type && String(item.id) === String(id));
+}
+
+function toggleWatchlist(item) {
+  const watchlist = readWatchlist();
+  const existingIndex = watchlist.findIndex((entry) => entry.type === item.type && String(entry.id) === String(item.id));
+  if (existingIndex >= 0) {
+    watchlist.splice(existingIndex, 1);
+    showToast("Removed from My Watchlist.");
+  } else {
+    watchlist.unshift({
+      id: String(item.id),
+      type: item.type,
+      title: item.title || "Untitled",
+      poster_path: item.poster_path || "",
+      release_date: item.release_date || "",
+      vote_average: Number(item.vote_average || 0),
+      addedAt: Date.now()
+    });
+    showToast("Added to My Watchlist.");
+  }
+  localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist));
+  return existingIndex < 0;
 }
 
 function readPinnedHomeSections() {
@@ -577,7 +670,7 @@ async function renderHome() {
     const nextCandidates = nextWatch.items.length
       ? nextWatch.items.map((item) => ({ ...item, media_type: item.media_type || history[0]?.type || "tv" }))
       : [...(trending.results || []), ...(popularTv.results || []).map((item) => ({ ...item, media_type: "tv" })), ...(popularMovies.results || []).map((item) => ({ ...item, media_type: "movie" }))];
-    const homeRows = [
+    const allHomeRows = [
       { id: "continue-watching", title: "Continue Watching", type: "tv", items: playbackItems, playbackById },
       { id: "your-next-watch", title: "Your Next Watch", type: "tv", items: nextCandidates, error: nextWatch.error },
       { id: "tv-thrillers-mysteries", title: "TV Thrillers & Mysteries", type: "tv", items: tvMysteries.items.map((item) => ({ ...item, media_type: "tv" })), error: tvMysteries.error },
@@ -589,6 +682,8 @@ async function renderHome() {
       { id: "manga-tv-shows", title: "TV Shows Based on Manga", type: "tv", items: mangaTv.items.map((item) => ({ ...item, media_type: "tv" })), error: mangaTv.error, emptyMessage: "TMDB has no manga-tagged shows available for this collection yet." },
       { id: "binge-worthy-tv", title: "Binge-Worthy TV Shows", type: "tv", items: bingeTv.items.map((item) => ({ ...item, media_type: "tv" })), error: bingeTv.error }
     ];
+    const contentType = readWebsitePreferences().contentType;
+    const homeRows = allHomeRows.filter((row) => row.id === "continue-watching" || contentType === "all" || row.type === contentType);
     activeHomeRows = homeRows;
     if (!homeShuffleOrder) homeShuffleOrder = shuffled(homeRows.map((row) => row.id));
     page.innerHTML = `${hero ? heroMarkup(hero) : ""}<div id="homepage-discovery-rows"></div>${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in India", indiaMovies.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in the World", worldMovies.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in India", indiaShows.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in the World", worldShows.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
@@ -674,7 +769,7 @@ function resumeHeroAutoplay() {
 
 function scheduleHeroAutoplay() {
   const hero = document.querySelector(".hero");
-  if (heroPaused || heroTimer || heroItems.length < 2 || !hero || document.hidden || hero.matches(":hover, :focus-within")) return;
+  if (!readWebsitePreferences().heroAutoplay || heroPaused || heroTimer || heroItems.length < 2 || !hero || document.hidden || hero.matches(":hover, :focus-within")) return;
   heroTimer = window.setTimeout(() => {
     heroTimer = 0;
     showHeroSlide((heroIndex + 1) % heroItems.length);
@@ -739,6 +834,35 @@ async function renderCollection(type, pageNumber = 1) {
   else {
     const button = document.querySelector(".load-more");
     if (button) { button.disabled = true; button.textContent = "Loading..."; }
+  }
+
+  function renderLocalLibrary(view) {
+    setActiveNav("");
+    const isWatchlist = view === "watchlist";
+    const entries = isWatchlist ? readWatchlist() : readPlaybackHistory();
+    const title = isWatchlist ? "My Watchlist" : view === "continue-watching" ? "Continue Watching" : "Watch History";
+    const eyebrow = isWatchlist ? "SAVED FOR LATER" : view === "continue-watching" ? "PICK UP WHERE YOU LEFT OFF" : "RECENTLY STARTED";
+    if (!entries.length) {
+      const message = isWatchlist
+        ? "Save movies and shows from their detail pages and they will appear here."
+        : "Titles you start watching will be saved here on this device.";
+      page.innerHTML = `<section class="listing-page local-library-page"><div class="listing-heading"><span class="eyebrow">${eyebrow}</span><h1>${title}<span class="heading-period">.</span></h1><p>${isWatchlist ? "Your personal collection, saved locally." : "Your viewing activity is stored locally on this device."}</p></div><div class="empty-state"><span>✦</span><h2>${isWatchlist ? "Your watchlist is waiting" : "Nothing here just yet"}</h2><p>${message}</p><a class="button button-outline" href="#/">Explore PRYPLAY</a></div></section>`;
+      return;
+    }
+    const cards = entries.map((entry) => {
+      const item = {
+        id: entry.id,
+        media_type: entry.type,
+        title: entry.title,
+        poster_path: entry.poster_path,
+        release_date: entry.release_date || "",
+        vote_average: entry.vote_average || 0
+      };
+      return `<div class="library-card">${cardMarkup(item, entry.type, isWatchlist ? null : entry)}${isWatchlist
+        ? `<button class="library-remove" data-action="remove-watchlist" data-type="${entry.type}" data-id="${escapeHtml(entry.id)}">Remove from Watchlist</button>`
+        : `<p class="library-watched-date">Last started ${entry.lastWatched ? new Date(entry.lastWatched).toLocaleDateString() : "Recently"}</p>`}</div>`;
+    }).join("");
+    page.innerHTML = `<section class="listing-page local-library-page"><div class="listing-heading"><span class="eyebrow">${eyebrow}</span><h1>${title}<span class="heading-period">.</span></h1><p>${isWatchlist ? "Your personal collection, saved locally." : "Your viewing activity is stored locally on this device."}</p></div><div class="listing-grid">${cards}</div></section>`;
   }
   try {
     const isTv = type === "tv";

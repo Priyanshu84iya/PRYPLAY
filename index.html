@@ -49,9 +49,20 @@
             </form>
             <div class="search-suggestions" id="search-suggestions" role="listbox" aria-label="Search suggestions" hidden></div>
           </div>
-          <button class="profile-button" id="settings-button" aria-label="Profile and TMDB settings" title="Profile and TMDB settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.5 3.2-5.3 7-5.3s6.3 1.8 7 5.3"/></svg>
-          </button>
+          <div class="profile-menu-shell" id="profile-menu-shell">
+            <button class="profile-button" id="settings-button" aria-label="Open profile menu" title="Profile menu" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.5 3.2-5.3 7-5.3s6.3 1.8 7 5.3"/></svg>
+            </button>
+            <div class="profile-menu" id="profile-menu" role="menu" aria-label="Profile menu" hidden>
+              <div class="profile-menu-identity"><span class="profile-menu-avatar" id="profile-menu-avatar">P</span><span><strong id="profile-menu-name">My Profile</strong><small>Saved on this device</small></span></div>
+              <button type="button" role="menuitem" data-action="open-profile-modal">Manage Profile</button>
+              <button type="button" role="menuitem" data-action="open-settings">Website Settings</button>
+              <span class="profile-menu-divider" aria-hidden="true"></span>
+              <a role="menuitem" href="#/watchlist">My Watchlist</a>
+              <a role="menuitem" href="#/continue-watching">Continue Watching</a>
+              <a role="menuitem" href="#/watch-history">Watch History</a>
+            </div>
+          </div>
         </div>
       </header>
       <main id="page-content" tabindex="-1"></main>
