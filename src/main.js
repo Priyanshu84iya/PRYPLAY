@@ -146,6 +146,50 @@ function rowMarkup(title, items, type, link = "") {
   </section>`;
 }
 
+function topTenMarkup(title, items, type, link) {
+  const seenIds = new Set();
+  const seenTitles = new Set();
+  const rankedItems = items.filter((item) => {
+    if (!item || !item.id || !item.poster_path) return false;
+    const mediaType = item.media_type || type;
+    const idKey = `${mediaType}:${item.id}`;
+    const titleKey = titleOf(item).trim().toLocaleLowerCase();
+    if (seenIds.has(idKey) || seenTitles.has(titleKey)) return false;
+    seenIds.add(idKey);
+    seenTitles.add(titleKey);
+    return true;
+  }).slice(0, 10);
+  if (!rankedItems.length) return "";
+
+  const cards = rankedItems.map((item, index) => {
+    const mediaType = item.media_type || type;
+    const releaseDate = item.release_date || item.first_air_date;
+    const releaseTime = releaseDate ? new Date(`${releaseDate}T00:00:00`).getTime() : NaN;
+    const isRecentlyAdded = Number.isFinite(releaseTime)
+      && releaseTime <= Date.now()
+      && releaseTime >= Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return `<article class="top-ten-card" data-card="${mediaType}:${item.id}">
+      <span class="top-ten-rank" aria-hidden="true">${index + 1}</span>
+      <button class="top-ten-poster" data-action="details" data-type="${mediaType}" data-id="${item.id}" aria-label="View number ${index + 1}: ${escapeHtml(titleOf(item))}">
+        <img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster" loading="lazy">
+        ${isRecentlyAdded ? '<span class="recently-added-badge">Recently Added</span>' : ""}
+        <span class="top-ten-poster-shade"></span>
+        <span class="top-ten-card-play">${icon("play")}</span>
+      </button>
+      <div class="top-ten-card-meta"><h3>${escapeHtml(titleOf(item))}</h3><span>${escapeHtml(yearOf(item))}${yearOf(item) ? " · " : ""}${mediaType === "tv" ? "TV Show" : "Movie"}</span></div>
+    </article>`;
+  }).join("");
+  return `<section class="content-row top-ten-section">
+    <div class="section-heading"><div><span class="eyebrow">THE MOST WATCHED RIGHT NOW</span><h2>${escapeHtml(title)}</h2></div>
+      <div class="row-controls"><a class="text-link" href="${link}">See all <span>↗</span></a>
+        <button class="row-arrow" data-scroll="-1" aria-label="Scroll ${escapeHtml(title)} left">${icon("back")}</button>
+        <button class="row-arrow" data-scroll="1" aria-label="Scroll ${escapeHtml(title)} right">${icon("chevron")}</button>
+      </div>
+    </div>
+    <div class="top-ten-rail" data-autoplay-rail tabindex="0" aria-label="${escapeHtml(title)}">${cards}</div>
+  </section>`;
+}
+
 function highlightSearchText(value, query) {
   const terms = query.trim().split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length);
   if (!terms.length) return escapeHtml(value);
@@ -379,8 +423,16 @@ async function renderHome() {
   }
   page.innerHTML = `<div class="hero-skeleton"></div>${suggestionStrip()}<section class="content-row"><div class="section-heading"><div><span class="eyebrow">RIGHT NOW</span><h2>Trending this week</h2></div></div><div class="movie-rail">${skeletonCards()}</div></section>`;
   try {
-    const [trending, popularTv, movieGenres, popularMovies, topRated] = await Promise.all([
-      api("/trending/all/week"), api("/tv/popular"), api("/genre/movie/list"), api("/movie/popular"), api("/movie/top_rated")
+    const [trending, popularTv, movieGenres, popularMovies, topRated, indiaMovies, worldMovies, indiaShows, worldShows] = await Promise.all([
+      api("/trending/all/week"),
+      api("/tv/popular"),
+      api("/genre/movie/list"),
+      api("/movie/popular"),
+      api("/movie/top_rated"),
+      api("/discover/movie", { region: "IN", sort_by: "popularity.desc", page: 1 }),
+      api("/trending/movie/week"),
+      api("/discover/tv", { with_origin_country: "IN", sort_by: "popularity.desc", page: 1 }),
+      api("/trending/tv/week")
     ]);
     const seenHeroItems = new Set();
     heroItems = (trending.results || []).filter((item) => {
@@ -392,7 +444,7 @@ async function renderHome() {
     }).slice(0, 5);
     heroIndex = 0;
     const hero = heroItems[0];
-    page.innerHTML = `${hero ? heroMarkup(hero) : ""}${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${categoryMarkup(movieGenres.genres || [])}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
+    page.innerHTML = `${hero ? heroMarkup(hero) : ""}${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in India", indiaMovies.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in the World", worldMovies.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in India", indiaShows.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in the World", worldShows.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${categoryMarkup(movieGenres.genres || [])}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
     bindHero();
     scheduleHeroAutoplay();
     initializeCarousels();
@@ -750,7 +802,7 @@ document.addEventListener("click", async (event) => {
   }
   if (target.hasAttribute("data-dismiss-modal")) { modalRoot.innerHTML = ""; return; }
   if (target.dataset.scroll) {
-    const rail = target.closest(".content-row").querySelector(".movie-rail");
+    const rail = target.closest(".content-row").querySelector(".movie-rail, .top-ten-rail");
     const state = carouselStates.get(rail);
     if (state) state.resumeAt = performance.now() + 1600;
     rail.scrollBy({ left: Number(target.dataset.scroll) * rail.clientWidth * .8, behavior: "smooth" });
