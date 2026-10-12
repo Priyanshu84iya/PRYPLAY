@@ -1,6 +1,8 @@
 const API_ROOT = "https://api.themoviedb.org/3";
 const IMAGE_ROOT = "https://image.tmdb.org/t/p/";
 const STORAGE_KEY = "pryplay.tmdb-api-key";
+const PLAYBACK_HISTORY_KEY = "pryplay.playback-history";
+const PINNED_HOME_SECTIONS_KEY = "pryplay.pinned-home-sections";
 const ENV_API_KEY = import.meta.env.VITE_TMDB_API_KEY?.trim() || "";
 const page = document.querySelector("#page-content");
 const modalRoot = document.querySelector("#modal-root");
@@ -23,10 +25,8 @@ let searchRequestController = null;
 let searchSuggestionItems = [];
 let activeSearchSuggestion = -1;
 let toastTimer;
-let carouselFrame = 0;
-let previousCarouselFrame = 0;
-let activeCarouselRail = null;
-const carouselStates = new WeakMap();
+let homeShuffleOrder = null;
+let activeHomeRows = [];
 
 const icon = (name) => {
   const paths = {
@@ -35,7 +35,8 @@ const icon = (name) => {
     star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/>',
     close: '<path d="m18 6-12 12M6 6l12 12"/>',
     chevron: '<path d="m9 18 6-6-6-6"/>',
-    back: '<path d="m15 18-6-6 6-6"/>'
+    back: '<path d="m15 18-6-6 6-6"/>',
+    pin: '<path d="M16 3l5 5-4 1-4 4-1 5-2-2-5 5-1-1 5-5-2-2 5-1 4-4z"/>'
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
 };
@@ -117,32 +118,43 @@ function stopHeroAutoplay() {
   heroTransitionToken += 1;
 }
 
-function cardMarkup(item, mediaType) {
+function cardMarkup(item, mediaType, playback = null) {
   mediaType = item.media_type || mediaType;
   const title = titleOf(item);
   const rating = Number(item.vote_average || 0).toFixed(1);
   const poster = imageUrl(item.poster_path, "w500");
+  const posterAction = playback ? "play" : "details";
+  const playData = playback ? ` data-season="${playback.season || ""}" data-episode="${playback.episode || ""}" data-title="${escapeHtml(title)}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}"` : "";
   return `<article class="movie-card" data-card="${mediaType}:${item.id}" tabindex="0" aria-label="View ${escapeHtml(title)}">
-    <button class="card-poster" data-action="details" data-type="${mediaType}" data-id="${item.id}" aria-label="View details for ${escapeHtml(title)}">
+    <button class="card-poster" data-action="${posterAction}" data-type="${mediaType}" data-id="${item.id}"${playData} aria-label="${playback ? "Continue watching" : "View details for"} ${escapeHtml(title)}">
       ${poster ? `<img src="${poster}" alt="" loading="lazy">` : '<span class="poster-placeholder">PRY<span>PLAY</span></span>'}
       <span class="poster-shade"></span>
-      <span class="card-play">${icon("play")}</span>
+      <span class="card-play">${icon("play")}${playback ? '<span class="continue-badge">CONTINUE</span>' : ""}</span>
       <span class="rating-badge">${icon("star")} ${rating}</span>
     </button>
-    <div class="card-meta"><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(yearOf(item))}${item.media_type ? ` <span class="dot">·</span> ${mediaType === "tv" ? "Series" : "Movie"}` : ""}</p></div>
+    <div class="card-meta"><div><h3>${escapeHtml(title)}</h3><p>${playback ? `Continue · S${escapeHtml(playback.season || "1")} E${escapeHtml(playback.episode || "1")}` : `${escapeHtml(yearOf(item))}${item.media_type ? ` <span class="dot">·</span> ${mediaType === "tv" ? "Series" : "Movie"}` : ""}`}</p></div>
       <button class="card-more" data-action="details" data-type="${mediaType}" data-id="${item.id}" aria-label="More about ${escapeHtml(title)}">${icon("info")}</button>
     </div>
   </article>`;
 }
 
-function rowMarkup(title, items, type, link = "") {
-  if (!items?.length) return "";
-  const cards = items.slice(0, 12).map((item) => cardMarkup(item, type)).join("");
-  return `<section class="content-row">
+function rowMarkup(title, items, type, link = "", options = {}) {
+  if (!items?.length && !options.managed) return "";
+  const cards = (items || []).slice(0, 12).map((item) => cardMarkup(item, type, options.playbackById?.get(`${item.media_type || type}:${item.id}`))).join("");
+  const emptyMessage = options.emptyMessage && !cards ? `<div class="discovery-empty">${escapeHtml(options.emptyMessage)}</div>` : "";
+  const pinned = options.pinned || false;
+  const pinControls = options.managed ? `<div class="section-manage">
+        ${pinned ? `<button class="section-order-button" data-action="move-home-section" data-section="${options.sectionId}" data-direction="-1" aria-label="Move ${escapeHtml(title)} up" ${options.pinnedIndex === 0 ? "disabled" : ""}>↑</button>` : ""}
+        <button class="section-pin-button${pinned ? " is-pinned" : ""}" data-action="toggle-home-pin" data-section="${options.sectionId}" aria-pressed="${pinned}" title="${pinned ? "Unpin section" : "Fix section at the top"}" aria-label="${pinned ? "Unpin" : "Fix"} ${escapeHtml(title)}">${icon("pin")}</button>
+        ${pinned ? `<button class="section-order-button" data-action="move-home-section" data-section="${options.sectionId}" data-direction="1" aria-label="Move ${escapeHtml(title)} down" ${options.pinnedIndex === options.pinnedCount - 1 ? "disabled" : ""}>↓</button>` : ""}
+      </div>` : "";
+  const rowArrows = cards
+    ? `<button class="row-arrow" data-scroll="-1" aria-label="Scroll ${escapeHtml(title)} left">${icon("back")}</button><button class="row-arrow" data-scroll="1" aria-label="Scroll ${escapeHtml(title)} right">${icon("chevron")}</button>`
+    : "";
+  return `<section class="content-row${options.managed ? " discovery-row" : ""}${pinned ? " is-fixed" : ""}"${options.sectionId ? ` data-home-section="${options.sectionId}"` : ""}>
     <div class="section-heading"><div><span class="eyebrow">CURATED FOR YOU</span><h2>${escapeHtml(title)}</h2></div>
-      <div class="row-controls">${link ? `<a class="text-link" href="${link}">See all <span>↗</span></a>` : ""}
-      <button class="row-arrow" data-scroll="-1" aria-label="Scroll ${escapeHtml(title)} left">${icon("back")}</button><button class="row-arrow" data-scroll="1" aria-label="Scroll ${escapeHtml(title)} right">${icon("chevron")}</button></div>
-    </div><div class="movie-rail" data-autoplay-rail tabindex="0" aria-label="${escapeHtml(title)}">${cards}</div>
+      <div class="row-controls">${link ? `<a class="text-link" href="${link}">See all <span>↗</span></a>` : ""}${pinControls}${rowArrows}</div>
+    </div>${cards ? `<div class="movie-rail" tabindex="0" aria-label="${escapeHtml(title)}">${cards}</div>` : emptyMessage}
   </section>`;
 }
 
@@ -186,7 +198,7 @@ function topTenMarkup(title, items, type, link) {
         <button class="row-arrow" data-scroll="1" aria-label="Scroll ${escapeHtml(title)} right">${icon("chevron")}</button>
       </div>
     </div>
-    <div class="top-ten-rail" data-autoplay-rail tabindex="0" aria-label="${escapeHtml(title)}">${cards}</div>
+    <div class="top-ten-rail" tabindex="0" aria-label="${escapeHtml(title)}">${cards}</div>
   </section>`;
 }
 
@@ -296,106 +308,6 @@ function selectSearchSuggestion(index) {
   window.location.hash = `#/${item.media_type}/${item.id}`;
 }
 
-function stopCarouselAutoplay() {
-  if (carouselFrame) cancelAnimationFrame(carouselFrame);
-  carouselFrame = 0;
-  previousCarouselFrame = 0;
-  activeCarouselRail = null;
-}
-
-function initializeCarousels() {
-  stopCarouselAutoplay();
-  const rails = [...page.querySelectorAll("[data-autoplay-rail]")];
-  for (const rail of rails) {
-    const originals = [...rail.children].filter((card) => !card.classList.contains("carousel-copy"));
-    if (!originals.length) continue;
-
-    const first = originals[0];
-    const gap = parseFloat(getComputedStyle(rail).columnGap) || 0;
-    const originalWidth = originals.reduce((width, card) => width + card.getBoundingClientRect().width, 0) + gap * originals.length;
-    const canLoopSeamlessly = originalWidth > rail.clientWidth + first.getBoundingClientRect().width;
-
-    if (canLoopSeamlessly) {
-      const fragment = document.createDocumentFragment();
-      originals.forEach((card) => {
-        const copy = card.cloneNode(true);
-        copy.classList.add("carousel-copy");
-        copy.setAttribute("aria-hidden", "true");
-        copy.inert = true;
-        fragment.append(copy);
-      });
-      rail.append(fragment);
-    }
-
-    const state = {
-      loopWidth: originalWidth,
-      looping: canLoopSeamlessly,
-      direction: 1,
-      resumeAt: 0
-    };
-    carouselStates.set(rail, state);
-
-    rail.addEventListener("scroll", () => {
-      if (!state.looping) return;
-      if (rail.scrollLeft >= state.loopWidth) rail.scrollLeft -= state.loopWidth;
-      else if (rail.scrollLeft < 0) rail.scrollLeft += state.loopWidth;
-    }, { passive: true });
-    rail.addEventListener("wheel", () => { state.resumeAt = performance.now() + 1600; }, { passive: true });
-    rail.addEventListener("pointerdown", () => {
-      activeCarouselRail = rail;
-      state.resumeAt = performance.now() + 1600;
-    }, { passive: true });
-    rail.addEventListener("touchstart", () => { state.resumeAt = performance.now() + 1600; }, { passive: true });
-    rail.addEventListener("touchend", () => { state.resumeAt = performance.now() + 1100; }, { passive: true });
-    rail.addEventListener("focusin", () => { state.resumeAt = performance.now() + 1000; });
-    rail.addEventListener("focusout", () => { state.resumeAt = performance.now() + 650; });
-  }
-
-  if (rails.length) carouselFrame = requestAnimationFrame(advanceCarousels);
-}
-
-function advanceCarousels(timestamp) {
-  if (!previousCarouselFrame) previousCarouselFrame = timestamp;
-  const elapsed = Math.min(timestamp - previousCarouselFrame, 40);
-  previousCarouselFrame = timestamp;
-
-  page.querySelectorAll("[data-autoplay-rail]").forEach((rail) => {
-    const state = carouselStates.get(rail);
-    if (!state || rail.matches(":hover") || rail.matches(":focus-within") || timestamp < state.resumeAt) return;
-
-    const maxScroll = rail.scrollWidth - rail.clientWidth;
-    if (maxScroll <= 0) return;
-    const speed = 30;
-    const nextPosition = rail.scrollLeft + state.direction * speed * elapsed / 1000;
-
-    if (state.looping) {
-      rail.scrollLeft = nextPosition >= state.loopWidth ? nextPosition - state.loopWidth : nextPosition;
-    } else if (nextPosition >= maxScroll) {
-      rail.scrollLeft = maxScroll;
-      state.direction = -1;
-    } else if (nextPosition <= 0) {
-      rail.scrollLeft = 0;
-      state.direction = 1;
-    } else {
-      rail.scrollLeft = nextPosition;
-    }
-
-  });
-  carouselFrame = requestAnimationFrame(advanceCarousels);
-}
-
-document.addEventListener("pointerup", () => {
-  const state = activeCarouselRail && carouselStates.get(activeCarouselRail);
-  if (state) state.resumeAt = performance.now() + 1100;
-  activeCarouselRail = null;
-});
-
-document.addEventListener("pointercancel", () => {
-  const state = activeCarouselRail && carouselStates.get(activeCarouselRail);
-  if (state) state.resumeAt = performance.now() + 1100;
-  activeCarouselRail = null;
-});
-
 function skeletonCards(count = 6) {
   return Array.from({ length: count }, () => '<div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>').join("");
 }
@@ -482,18 +394,147 @@ function suggestionStrip() {
   return `<section class="suggestion-strip" id="suggestion-strip"><div><span class="eyebrow">NEED A LITTLE INSPIRATION?</span><h2>Your next movie night, sorted.</h2></div><button class="button button-primary" data-action="suggest-movie">Suggest a movie <span>→</span></button><div class="suggestion-result" id="suggestion-result" aria-live="polite"></div></section>`;
 }
 
+function readPlaybackHistory() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(PLAYBACK_HISTORY_KEY) || "[]");
+    return Array.isArray(stored) ? stored.filter((item) => item && item.id && ["movie", "tv"].includes(item.type)) : [];
+  } catch (error) {
+    console.error("Unable to read PRYPLAY playback history:", error);
+    return [];
+  }
+}
+
+function readPinnedHomeSections() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(PINNED_HOME_SECTIONS_KEY) || "[]");
+    return Array.isArray(stored) ? [...new Set(stored.filter((id) => typeof id === "string"))] : [];
+  } catch (error) {
+    console.error("Unable to read pinned homepage sections:", error);
+    return [];
+  }
+}
+
+function writePinnedHomeSections(sections) {
+  localStorage.setItem(PINNED_HOME_SECTIONS_KEY, JSON.stringify(sections));
+}
+
+function shuffled(items) {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const otherIndex = Math.floor(Math.random() * (index + 1));
+    [result[index], result[otherIndex]] = [result[otherIndex], result[index]];
+  }
+  return result;
+}
+
+async function fetchDiscovery(path, params) {
+  try {
+    const data = await api(path, params);
+    return { items: data.results || [], error: "" };
+  } catch (error) {
+    console.error(`Unable to load homepage discovery row from ${path}:`, error);
+    return { items: [], error: "This row couldn't be loaded. Refresh to try again." };
+  }
+}
+
+async function fetchKeywordDiscovery(query) {
+  try {
+    const isEmmy = /emmy/i.test(query);
+    const searchTerms = isEmmy ? [query, "Emmy", "Primetime Emmy", "Emmy winner"] : [query];
+    const keywordResults = await Promise.all(searchTerms.map((term) => api("/search/keyword", { query: term })));
+    const matchingKeywords = keywordResults.flatMap((data) => data.results || []).filter((item) => {
+      const label = (item.name || "").toLowerCase();
+      return isEmmy
+        ? label.includes("emmy") && /(winner|winning)/.test(label) && !label.includes("nominee")
+        : label.includes("manga");
+    }).filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id) === index).slice(0, 8);
+    if (!matchingKeywords.length) return { items: [], error: "" };
+    const results = await api("/discover/tv", {
+      with_keywords: matchingKeywords.map((item) => item.id).join("|"),
+      sort_by: "popularity.desc",
+      "vote_count.gte": 25
+    });
+    return { items: results.results || [], error: "" };
+  } catch (error) {
+    console.error(`Unable to load TMDB keyword row for "${query}":`, error);
+    return { items: [], error: "This row couldn't be loaded. Refresh to try again." };
+  }
+}
+
+function renderManagedHomeRows(rows) {
+  const container = document.querySelector("#homepage-discovery-rows");
+  if (!container) return;
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const pinned = readPinnedHomeSections().filter((id) => rowById.has(id));
+  const unpinned = (homeShuffleOrder || rows.map((row) => row.id)).filter((id) => rowById.has(id) && !pinned.includes(id));
+  const order = [...pinned, ...unpinned];
+  const seenTitles = new Set();
+  const uniqueItemsById = new Map();
+  const dedupeOrder = ["continue-watching", ...order.filter((id) => id !== "continue-watching")];
+  dedupeOrder.forEach((id) => {
+    const row = rowById.get(id);
+    const uniqueItems = row.items.filter((item) => {
+      if (!item?.id || !item.poster_path) return false;
+      const mediaKey = `${item.media_type || row.type}:${item.id}`;
+      const titleKey = titleOf(item).trim().toLocaleLowerCase();
+      if (seenTitles.has(mediaKey) || seenTitles.has(titleKey)) return false;
+      seenTitles.add(mediaKey);
+      seenTitles.add(titleKey);
+      return true;
+    }).slice(0, 12);
+    uniqueItemsById.set(id, uniqueItems);
+  });
+  const markup = order.map((id) => {
+    const row = rowById.get(id);
+    const uniqueItems = uniqueItemsById.get(id) || [];
+    const playbackById = row.playbackById || new Map();
+    return rowMarkup(row.title, uniqueItems, row.type, "", {
+      managed: true,
+      sectionId: id,
+      pinned: pinned.includes(id),
+      pinnedIndex: pinned.indexOf(id),
+      pinnedCount: pinned.length,
+      playbackById,
+      emptyMessage: row.emptyMessage || row.error || (id === "continue-watching"
+        ? "Play a movie or show and it will appear here for easy access."
+        : "No matching titles are available in this row right now.")
+    });
+  }).join("");
+  container.innerHTML = markup;
+}
+
+function updatePinnedSection(action, sectionId, direction = 0) {
+  const rowIds = new Set(activeHomeRows.map((row) => row.id));
+  const pinned = readPinnedHomeSections().filter((id) => rowIds.has(id));
+  if (action === "toggle") {
+    const index = pinned.indexOf(sectionId);
+    if (index === -1) pinned.push(sectionId);
+    else pinned.splice(index, 1);
+  } else {
+    const index = pinned.indexOf(sectionId);
+    const nextIndex = index + direction;
+    if (index === -1 || nextIndex < 0 || nextIndex >= pinned.length) return;
+    [pinned[index], pinned[nextIndex]] = [pinned[nextIndex], pinned[index]];
+  }
+  writePinnedHomeSections(pinned);
+  renderManagedHomeRows(activeHomeRows);
+}
+
 async function renderHome() {
   closeSearchSuggestions();
   stopHeroAutoplay();
-  stopCarouselAutoplay();
   setActiveNav("home");
   if (!apiKey) {
     page.innerHTML = `${configPanel()}<section class="content-row preview-row"><div class="section-heading"><div><span class="eyebrow">BUILT FOR MOVIE NIGHTS</span><h2>Meet PRYPLAY</h2></div></div><p class="muted-copy">A cinematic home for trending releases, fan-favorite shows and the stories you haven't discovered yet.</p></section>`;
     return;
   }
-  page.innerHTML = `<div class="hero-skeleton"></div>${suggestionStrip()}<section class="content-row"><div class="section-heading"><div><span class="eyebrow">RIGHT NOW</span><h2>Trending this week</h2></div></div><div class="movie-rail">${skeletonCards()}</div></section>`;
+  page.innerHTML = `<div class="hero-skeleton"></div><div id="homepage-discovery-rows"></div>${suggestionStrip()}<section class="content-row"><div class="section-heading"><div><span class="eyebrow">RIGHT NOW</span><h2>Trending this week</h2></div></div><div class="movie-rail">${skeletonCards()}</div></section>`;
   try {
-    const [trending, popularTv, popularMovies, topRated, indiaMovies, worldMovies, indiaShows, worldShows] = await Promise.all([
+    const history = readPlaybackHistory();
+    const [
+      trending, popularTv, popularMovies, topRated, indiaMovies, worldMovies, indiaShows, worldShows,
+      tvMysteries, usTv, tvComedy, popcornFilms, acclaimedTv, emmyTv, mangaTv, bingeTv, nextWatch
+    ] = await Promise.all([
       api("/trending/all/week"),
       api("/tv/popular"),
       api("/movie/popular"),
@@ -501,7 +542,18 @@ async function renderHome() {
       api("/discover/movie", { region: "IN", sort_by: "popularity.desc", page: 1 }),
       api("/trending/movie/week"),
       api("/discover/tv", { with_origin_country: "IN", sort_by: "popularity.desc", page: 1 }),
-      api("/trending/tv/week")
+      api("/trending/tv/week"),
+      fetchDiscovery("/discover/tv", { with_genres: "80,9648", sort_by: "popularity.desc", "vote_count.gte": 50 }),
+      fetchDiscovery("/discover/tv", { with_origin_country: "US", sort_by: "popularity.desc" }),
+      fetchDiscovery("/discover/tv", { with_genres: "35", sort_by: "popularity.desc" }),
+      fetchDiscovery("/discover/movie", { with_genres: "12,28,878", sort_by: "popularity.desc", "vote_average.gte": 6.5, "vote_count.gte": 100 }),
+      fetchDiscovery("/discover/tv", { with_genres: "10759,18", sort_by: "vote_average.desc", "vote_average.gte": 7.5, "vote_count.gte": 100 }),
+      fetchKeywordDiscovery("Emmy Award"),
+      fetchKeywordDiscovery("manga"),
+      fetchDiscovery("/discover/tv", { with_genres: "18,35,10759", sort_by: "popularity.desc", "vote_count.gte": 250 }),
+      history.length
+        ? fetchDiscovery(`/${history[0].type}/${history[0].id}/recommendations`, { page: 1 })
+        : Promise.resolve({ items: [], error: "" })
     ]);
     const seenHeroItems = new Set();
     heroItems = (trending.results || []).filter((item) => {
@@ -513,20 +565,36 @@ async function renderHome() {
     }).slice(0, 5);
     heroIndex = 0;
     const hero = heroItems[0];
-    const mediaSamples = [
-      ...(trending.results || []),
-      ...(popularTv.results || []).map((item) => ({ ...item, media_type: "tv" })),
-      ...(popularMovies.results || []).map((item) => ({ ...item, media_type: "movie" })),
-      ...(topRated.results || []).map((item) => ({ ...item, media_type: "movie" })),
-      ...(indiaMovies.results || []).map((item) => ({ ...item, media_type: "movie" })),
-      ...(worldMovies.results || []).map((item) => ({ ...item, media_type: "movie" })),
-      ...(indiaShows.results || []).map((item) => ({ ...item, media_type: "tv" })),
-      ...(worldShows.results || []).map((item) => ({ ...item, media_type: "tv" }))
+    const playbackItems = history.filter((item) => item.title && item.poster_path).map((item) => ({
+      id: item.id,
+      media_type: item.type,
+      title: item.title,
+      poster_path: item.poster_path,
+      release_date: item.release_date || "",
+      vote_average: item.vote_average || 0
+    }));
+    const playbackById = new Map(history.map((item) => [`${item.type}:${item.id}`, item]));
+    const nextCandidates = nextWatch.items.length
+      ? nextWatch.items.map((item) => ({ ...item, media_type: item.media_type || history[0]?.type || "tv" }))
+      : [...(trending.results || []), ...(popularTv.results || []).map((item) => ({ ...item, media_type: "tv" })), ...(popularMovies.results || []).map((item) => ({ ...item, media_type: "movie" }))];
+    const homeRows = [
+      { id: "continue-watching", title: "Continue Watching", type: "tv", items: playbackItems, playbackById },
+      { id: "your-next-watch", title: "Your Next Watch", type: "tv", items: nextCandidates, error: nextWatch.error },
+      { id: "tv-thrillers-mysteries", title: "TV Thrillers & Mysteries", type: "tv", items: tvMysteries.items.map((item) => ({ ...item, media_type: "tv" })), error: tvMysteries.error },
+      { id: "us-tv-shows", title: "US TV Shows", type: "tv", items: usTv.items.map((item) => ({ ...item, media_type: "tv" })), error: usTv.error },
+      { id: "tv-comedy", title: "TV Comedy", type: "tv", items: tvComedy.items.map((item) => ({ ...item, media_type: "tv" })), error: tvComedy.error },
+      { id: "popcorn-films", title: "Perfect Popcorn Films", type: "movie", items: popcornFilms.items.map((item) => ({ ...item, media_type: "movie" })), error: popcornFilms.error },
+      { id: "critically-acclaimed-tv", title: "Critically Acclaimed Exciting TV Shows", type: "tv", items: acclaimedTv.items.map((item) => ({ ...item, media_type: "tv" })), error: acclaimedTv.error },
+      { id: "emmy-winning-shows", title: "Emmy-Winning Shows", type: "tv", items: emmyTv.items.map((item) => ({ ...item, media_type: "tv" })), error: emmyTv.error, emptyMessage: "TMDB has no Emmy-tagged shows available for this collection yet." },
+      { id: "manga-tv-shows", title: "TV Shows Based on Manga", type: "tv", items: mangaTv.items.map((item) => ({ ...item, media_type: "tv" })), error: mangaTv.error, emptyMessage: "TMDB has no manga-tagged shows available for this collection yet." },
+      { id: "binge-worthy-tv", title: "Binge-Worthy TV Shows", type: "tv", items: bingeTv.items.map((item) => ({ ...item, media_type: "tv" })), error: bingeTv.error }
     ];
-    page.innerHTML = `${hero ? heroMarkup(hero) : ""}${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in India", indiaMovies.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in the World", worldMovies.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in India", indiaShows.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in the World", worldShows.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
+    activeHomeRows = homeRows;
+    if (!homeShuffleOrder) homeShuffleOrder = shuffled(homeRows.map((row) => row.id));
+    page.innerHTML = `${hero ? heroMarkup(hero) : ""}<div id="homepage-discovery-rows"></div>${suggestionStrip()}${rowMarkup("Trending this week", trending.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in India", indiaMovies.results, "movie", "#/movies")}${topTenMarkup("Top 10 Movies in the World", worldMovies.results, "movie", "#/movies")}${rowMarkup("Popular series", popularTv.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in India", indiaShows.results, "tv", "#/tv")}${topTenMarkup("Top 10 Shows in the World", worldShows.results, "tv", "#/tv")}${rowMarkup("Top rated movies", topRated.results, "movie", "#/movies")}${rowMarkup("Popular movies", popularMovies.results, "movie", "#/movies")}`;
+    renderManagedHomeRows(homeRows);
     bindHero();
     scheduleHeroAutoplay();
-    initializeCarousels();
   } catch (error) {
     setError(error);
   }
@@ -547,7 +615,7 @@ async function suggestMovie() {
     const choices = (data.results || []).filter((item) => item.poster_path && item.vote_average >= 6);
     if (!choices.length) throw new Error("No movie suggestions are available right now. Try again.");
     const movie = choices[Math.floor(Math.random() * choices.length)];
-    result.innerHTML = `<article class="suggestion-card"><img src="${imageUrl(movie.poster_path, "w342")}" alt="" loading="lazy"><div class="suggestion-copy"><span class="eyebrow">TONIGHT'S PICK</span><h3>${escapeHtml(titleOf(movie))}</h3><p>${escapeHtml(yearOf(movie))} <span>·</span> <span class="rating">${icon("star")} ${Number(movie.vote_average || 0).toFixed(1)}</span></p><p class="suggestion-overview">${escapeHtml(movie.overview || "A popular pick from TMDB.")}</p><div class="suggestion-actions"><button class="button button-primary" data-action="play" data-type="movie" data-id="${movie.id}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="movie" data-id="${movie.id}">More info</button></div></div><button class="suggestion-again" data-action="suggest-movie" aria-label="Suggest another movie">↻</button></article>`;
+    result.innerHTML = `<article class="suggestion-card"><img src="${imageUrl(movie.poster_path, "w342")}" alt="" loading="lazy"><div class="suggestion-copy"><span class="eyebrow">TONIGHT'S PICK</span><h3>${escapeHtml(titleOf(movie))}</h3><p>${escapeHtml(yearOf(movie))} <span>·</span> <span class="rating">${icon("star")} ${Number(movie.vote_average || 0).toFixed(1)}</span></p><p class="suggestion-overview">${escapeHtml(movie.overview || "A popular pick from TMDB.")}</p><div class="suggestion-actions"><button class="button button-primary" data-action="play" data-type="movie" data-id="${movie.id}" data-title="${escapeHtml(titleOf(movie))}" data-poster="${escapeHtml(movie.poster_path || "")}" data-year="${escapeHtml(yearOf(movie))}" data-rating="${Number(movie.vote_average || 0)}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="movie" data-id="${movie.id}">More info</button></div></div><button class="suggestion-again" data-action="suggest-movie" aria-label="Suggest another movie">↻</button></article>`;
   } catch (error) {
     result.innerHTML = `<p class="suggestion-error">${escapeHtml(error.message || "Couldn't find a suggestion. Please try again.")}</p>`;
   }
@@ -571,7 +639,7 @@ function heroContentMarkup(item) {
     <span class="hero-kicker"><span class="live-dot"></span> THIS WEEK'S PICK <span class="kicker-divider">/</span> ${kind === "tv" ? "SERIES" : "FILM"}</span>
     <h1>${escapeHtml(title)}</h1><div class="hero-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${escapeHtml(yearOf(item))}</span><span class="fact-pill">${kind === "tv" ? "Series" : "Movie"}</span></div>
     <p>${escapeHtml(item.overview || "A story worth settling in for.")}</p>
-    <div class="hero-actions"><button class="button button-primary" data-action="play" data-type="${kind}" data-id="${item.id}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="${kind}" data-id="${item.id}">${icon("info")} More info</button></div>
+    <div class="hero-actions"><button class="button button-primary" data-action="play" data-type="${kind}" data-id="${item.id}" data-title="${escapeHtml(title)}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="${kind}" data-id="${item.id}">${icon("info")} More info</button></div>
   </div>`;
 }
 
@@ -838,9 +906,9 @@ async function renderDetails(type, id) {
     const cast = (credits.cast || []).slice(0, 5).map((person) => person.name).join(" · ");
     let seasons = "";
     if (type === "tv") {
-      seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${(item.seasons || []).filter((season) => season.season_number > 0).map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}">${icon("play")} Play episode</button></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
+      seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${(item.seasons || []).filter((season) => season.season_number > 0).map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Play episode</button></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
     }
-    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section>`;
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section>`;
     if (type === "tv") await loadEpisodes(id, Number(document.querySelector("#season-select")?.value || 1));
   } catch (error) { setError(error); }
 }
@@ -860,8 +928,14 @@ async function loadEpisodes(showId, seasonNumber) {
     const episodes = season.episodes || [];
     select.innerHTML = episodes.map((episode) => `<option value="${episode.episode_number}">E${String(episode.episode_number).padStart(2, "0")} · ${escapeHtml(episode.name)}</option>`).join("") || "<option value='1'>Episode 1</option>";
     if (episodeCount) episodeCount.textContent = `${episodes.length} ${episodes.length === 1 ? "episode" : "episodes"}`;
+    const showMetadata = {
+      title: document.querySelector(".detail-copy h1")?.textContent || "",
+      poster: document.querySelector(".detail-poster img")?.getAttribute("src")?.match(/\/w500(\/.*)$/)?.[1] || "",
+      year: document.querySelector(".detail-copy .eyebrow")?.textContent.match(/\b(19|20)\d{2}\b/)?.[0] || "",
+      rating: Number(document.querySelector(".detail-facts .rating")?.textContent.match(/\d+(?:\.\d+)?/)?.[0] || 0)
+    };
     episodeList.innerHTML = episodes.length
-      ? episodes.map((episode) => episodeCardMarkup(episode, showId, seasonNumber)).join("")
+      ? episodes.map((episode) => episodeCardMarkup(episode, showId, seasonNumber, showMetadata)).join("")
       : '<p class="episode-list-empty">No episodes are available for this season.</p>';
   } catch (error) {
     if (requestToken !== episodeRequestToken || !select.isConnected) return;
@@ -870,14 +944,14 @@ async function loadEpisodes(showId, seasonNumber) {
   }
 }
 
-function episodeCardMarkup(episode, showId, seasonNumber) {
+function episodeCardMarkup(episode, showId, seasonNumber, showMetadata) {
   const episodeNumber = Number(episode.episode_number);
   const thumbnail = episode.still_path ? imageUrl(episode.still_path, "w500") : "";
   const runtime = Number(episode.runtime);
   const duration = runtime > 0 ? `${runtime} min` : "Episode";
   const summary = episode.overview?.trim() || "Episode details are not available.";
   const number = String(episodeNumber).padStart(2, "0");
-  return `<button class="episode-card" type="button" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${episodeNumber}" aria-label="Play episode ${number}: ${escapeHtml(episode.name || `Episode ${episodeNumber}`)}">
+  return `<button class="episode-card" type="button" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${episodeNumber}" data-title="${escapeHtml(showMetadata.title)}" data-poster="${escapeHtml(showMetadata.poster)}" data-year="${escapeHtml(showMetadata.year)}" data-rating="${Number(showMetadata.rating || 0)}" aria-label="Play episode ${number}: ${escapeHtml(episode.name || `Episode ${episodeNumber}`)}">
     <span class="episode-thumbnail">${thumbnail ? `<img src="${thumbnail}" alt="" loading="lazy">` : '<span class="episode-thumbnail-fallback">PRY<span>PLAY</span></span>'}<span class="episode-play-overlay">${icon("play")}</span><span class="episode-number">E${number}</span></span>
     <span class="episode-card-copy"><span class="episode-card-topline"><span>EPISODE ${number}</span><span class="episode-duration">${escapeHtml(duration)}</span></span><span class="episode-card-title">${escapeHtml(episode.name || `Episode ${episodeNumber}`)}</span><span class="episode-card-description">${escapeHtml(summary)}</span></span>
   </button>`;
@@ -901,10 +975,26 @@ function openSettings() {
 }
 window.openSettings = openSettings;
 
-function watchItem(type, id, season, episode) {
+function watchItem(type, id, season, episode, metadata = {}) {
+  const history = readPlaybackHistory();
+  const previous = history.find((item) => item.type === type && String(item.id) === String(id)) || {};
+  const entry = {
+    ...previous,
+    id: String(id),
+    type,
+    title: metadata.title || previous.title || "",
+    poster_path: metadata.poster || previous.poster_path || "",
+    release_date: metadata.year || previous.release_date || "",
+    vote_average: Number(metadata.rating || previous.vote_average || 0),
+    season: type === "tv" ? String(season || previous.season || "1") : "",
+    episode: type === "tv" ? String(episode || previous.episode || "1") : "",
+    lastWatched: Date.now()
+  };
+  const nextHistory = [entry, ...history.filter((item) => !(item.type === type && String(item.id) === String(id)))].slice(0, 20);
+  localStorage.setItem(PLAYBACK_HISTORY_KEY, JSON.stringify(nextHistory));
   if (type === "tv") {
-    const seasonNumber = season || "1";
-    const episodeNumber = episode || "1";
+    const seasonNumber = entry.season;
+    const episodeNumber = entry.episode;
     window.location.hash = `#/watch/tv/${id}?season=${seasonNumber}&episode=${episodeNumber}`;
   } else {
     window.location.hash = `#/watch/movie/${id}`;
@@ -912,7 +1002,6 @@ function watchItem(type, id, season, episode) {
 }
 
 function navigate() {
-  stopCarouselAutoplay();
   stopHeroAutoplay();
   document.querySelector("#main-nav").classList.remove("nav-open");
   document.querySelector("#mobile-menu-toggle").setAttribute("aria-expanded", "false");
@@ -950,8 +1039,6 @@ document.addEventListener("click", async (event) => {
   if (target.hasAttribute("data-dismiss-modal")) { modalRoot.innerHTML = ""; return; }
   if (target.dataset.scroll) {
     const rail = target.closest(".content-row").querySelector(".movie-rail, .top-ten-rail");
-    const state = carouselStates.get(rail);
-    if (state) state.resumeAt = performance.now() + 1600;
     rail.scrollBy({ left: Number(target.dataset.scroll) * rail.clientWidth * .8, behavior: "smooth" });
     return;
   }
@@ -967,18 +1054,35 @@ document.addEventListener("click", async (event) => {
   if (action === "open-settings") openSettings();
   if (action === "suggest-movie") suggestMovie();
   if (action === "details") window.location.hash = `#/${type}/${id}`;
-  if (action === "play") watchItem(type, id);
+  if (action === "play") watchItem(type, id, target.dataset.season, target.dataset.episode, {
+    title: target.dataset.title,
+    poster: target.dataset.poster,
+    year: target.dataset.year,
+    rating: target.dataset.rating
+  });
   if (action === "back") history.length > 1 ? history.back() : window.location.assign("#/");
   if (action === "trailer") openTrailer(target.dataset.key);
   if (action === "retry") navigate();
   if (action === "watch-episode") {
     const season = document.querySelector("#season-select")?.value || "1";
     const episode = document.querySelector("#episode-select")?.value || "1";
-    watchItem("tv", id, season, episode);
+    watchItem("tv", id, season, episode, {
+      title: target.dataset.title,
+      poster: target.dataset.poster,
+      year: target.dataset.year,
+      rating: target.dataset.rating
+    });
   }
   if (action === "play-episode-card") {
-    watchItem("tv", id, target.dataset.season, target.dataset.episode);
+    watchItem("tv", id, target.dataset.season, target.dataset.episode, {
+      title: target.dataset.title,
+      poster: target.dataset.poster,
+      year: target.dataset.year,
+      rating: target.dataset.rating
+    });
   }
+  if (action === "toggle-home-pin") updatePinnedSection("toggle", target.dataset.section);
+  if (action === "move-home-section") updatePinnedSection("move", target.dataset.section, Number(target.dataset.direction));
   if (action === "load-more") renderCollection(target.dataset.type, Number(target.dataset.page));
   if (action === "search-more") renderSearch(target.dataset.query, Number(target.dataset.page));
   if (action === "genre-more") renderGenre(target.dataset.id, target.dataset.name, Number(target.dataset.page), target.dataset.tvid || "", target.dataset.media || "all", target.dataset.sort || "popularity.desc");

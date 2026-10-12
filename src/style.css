@@ -1390,20 +1390,6 @@ body {
   .search-suggestions { right: -50px; width: calc(100vw - 36px); }
 }
 
-.movie-rail[data-autoplay-rail] {
-  scroll-snap-type: none;
-  overscroll-behavior-inline: contain;
-  touch-action: pan-x pan-y;
-}
-
-.movie-rail[data-autoplay-rail] > .movie-card {
-  scroll-snap-align: none;
-}
-
-.movie-rail[data-autoplay-rail] > .carousel-copy {
-  pointer-events: auto;
-}
-
 .top-ten-section { padding-top: 25px; }
 .top-ten-rail {
   display: grid;
@@ -1418,7 +1404,6 @@ body {
 }
 
 .top-ten-rail::-webkit-scrollbar { display: none; }
-.top-ten-rail[data-autoplay-rail] { scroll-snap-type: none; touch-action: pan-x pan-y; }
 .top-ten-rail > .top-ten-card { scroll-snap-align: none; }
 .top-ten-card {
   min-width: 0;
@@ -1771,4 +1756,62 @@ body {
   .genres-page-grid { gap: 8px; }
   .genres-page-grid .genre-tile { aspect-ratio: 1.08 / 1; padding: 11px; }
   .genre-filter { flex: 1 1 100%; justify-content: space-between; }
+}
+
+/* Homepage discovery shelves and section management */
+.discovery-row { position: relative; transition: background .24s, border-color .24s; }
+.discovery-row.is-fixed {
+  background: linear-gradient(90deg, rgba(240,68,82,.055), transparent 65%);
+  box-shadow: inset 2px 0 0 rgba(240,68,82,.55);
+}
+.section-manage { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; }
+.section-pin-button,
+.section-order-button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.13);
+  border-radius: 50%;
+  color: #a5a5ae;
+  background: rgba(255,255,255,.035);
+  cursor: pointer;
+  transition: border-color .2s, color .2s, background .2s, transform .2s;
+}
+.section-pin-button svg { width: 14px; height: 14px; }
+.section-pin-button:hover,
+.section-order-button:hover:not(:disabled) { border-color: var(--red); color: #fff; background: rgba(240,68,82,.14); }
+.section-pin-button.is-pinned { border-color: rgba(240,68,82,.5); color: #ff6571; background: rgba(240,68,82,.12); }
+.section-pin-button.is-pinned svg { fill: rgba(240,68,82,.34); }
+.section-order-button { font-size: 13px; font-weight: 700; line-height: 1; }
+.section-order-button:disabled { opacity: .34; cursor: default; }
+.continue-badge { margin-top: 3px; font: 700 8px "Manrope",sans-serif; letter-spacing: .7px; }
+.discovery-empty {
+  min-height: 83px;
+  display: flex;
+  align-items: center;
+  padding: 17px 19px;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 8px;
+  color: #91919b;
+  background: rgba(255,255,255,.025);
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .discovery-row.is-fixed { box-shadow: inset 2px 0 0 rgba(240,68,82,.5); }
+  .section-manage { gap: 3px; margin-right: 1px; }
+  .section-pin-button, .section-order-button { width: 27px; height: 27px; }
+  .section-pin-button svg { width: 13px; height: 13px; }
+}
+
+@media (max-width: 420px) {
+  .discovery-row .section-heading { align-items: center; gap: 8px; }
+  .discovery-row .section-heading h2 { max-width: 48vw; font-size: 16px; }
+  .discovery-row .section-heading .eyebrow { font-size: 7px; letter-spacing: 1.1px; }
+  .discovery-row .row-controls { gap: 4px; }
+  .discovery-row .section-manage { gap: 2px; }
+  .discovery-row .section-pin-button, .discovery-row .section-order-button { width: 25px; height: 25px; }
+  .discovery-row .row-arrow { width: 26px; height: 26px; }
 }

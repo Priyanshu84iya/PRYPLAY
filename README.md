@@ -19,7 +19,10 @@ Create a free TMDB account and request an API key from [TMDB API settings](https
 - Search across movies and TV, detailed pages, ratings, genres, cast and trailers
 - TV season and episode selection
 - Random popular-movie suggestions from TMDB
+- Personalized homepage shelves with TMDB-backed discovery, refresh-shuffled ordering and persistent pinned sections
+- Continue Watching shortcuts for recently launched titles and the last selected TV episode
 - CineSRC embed player routes using the actual TMDB title ID
 - Responsive layout, loading states, API error feedback and mobile navigation
 
 Video playback is supplied by CineSRC and subject to its availability and terms. PRYPLAY does not host video content.
+Continue Watching remembers the title and selected episode when playback is launched. The embedded player does not expose its playback position to PRYPLAY, so the app does not display or store a watch-progress percentage.
