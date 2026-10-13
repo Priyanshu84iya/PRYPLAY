@@ -1963,6 +1963,17 @@ body {
   display: block;
 }
 
+.player-note a {
+  color: #c7c7cf;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.player-note a:hover,
+.player-note a:focus-visible {
+  color: #fff;
+}
+
 .footer-inner,
 .footer-main,
 .footer-branding,
