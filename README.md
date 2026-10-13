@@ -7,10 +7,10 @@ A responsive movie and TV discovery app powered by TMDB, with playback embedded 
 1. Install Node.js 18 or newer.
 2. Install dependencies with `npm install`.
 3. Start the development server with `npm run dev`.
-4. Add your TMDB v3 API key to `.env` as `VITE_TMDB_API_KEY=your_key_here`.
+4. Copy `.env.example` to `.env` and add your TMDB v3 API key as `VITE_TMDB_API_KEY=your_key_here`.
 5. Restart the Vite server and open its local URL.
 
-Create a free TMDB account and request an API key from [TMDB API settings](https://www.themoviedb.org/settings/api). `.env` is gitignored and the provided file contains an empty key placeholder. Vite exposes `VITE_` variables in the browser bundle, so this API key is a public client-side credential, not a server-side secret. Do not use a privileged or otherwise sensitive credential here. You can also enter a key in the app settings, where it is stored in this browser's local storage.
+Create a free TMDB account and request an API key from [TMDB API settings](https://www.themoviedb.org/settings/api). `.env` is gitignored. Vite exposes `VITE_` variables in the browser bundle, so this API key is a public client-side credential, not a server-side secret. Do not use a privileged or otherwise sensitive credential here. You can also enter a key in the app settings, where it is stored in this browser's local storage.
 
 ## Features
 
