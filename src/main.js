@@ -3,7 +3,6 @@ const IMAGE_ROOT = "https://image.tmdb.org/t/p/";
 const STORAGE_KEY = "pryplay.tmdb-api-key";
 const PLAYBACK_HISTORY_KEY = "pryplay.playback-history";
 const PINNED_HOME_SECTIONS_KEY = "pryplay.pinned-home-sections";
-const PROFILE_KEY = "pryplay.profile";
 const WEBSITE_PREFERENCES_KEY = "pryplay.website-preferences";
 const WATCHLIST_KEY = "pryplay.watchlist";
 const ENV_API_KEY = import.meta.env.VITE_TMDB_API_KEY?.trim() || "";
@@ -391,7 +390,7 @@ async function categoryMarkup(movieGenres, tvGenres, mediaSamples) {
 }
 
 function configPanel() {
-  return `<section class="connect-panel suggestion-panel"><div class="connect-orb">✦</div><span class="eyebrow">CAN'T PICK A MOVIE?</span><h1>Let us<br><span>surprise you.</span></h1><p>Get a hand-picked movie suggestion based on what's popular right now.</p><button class="button button-primary" data-action="suggest-movie">Suggest a movie <span>→</span></button><small>Add an optional TMDB API key in Website Settings to load live movie suggestions.</small><div class="suggestion-result" id="suggestion-result" aria-live="polite"></div></section>`;
+  return `<section class="connect-panel suggestion-panel"><div class="connect-orb">✦</div><span class="eyebrow">CAN'T PICK A MOVIE?</span><h1>Let us<br><span>surprise you.</span></h1><p>Get a hand-picked movie suggestion based on what's popular right now.</p><button class="button button-primary" data-action="suggest-movie">Suggest a movie <span>→</span></button><small>Connect a TMDB API key to load live movie suggestions.</small><div class="suggestion-result" id="suggestion-result" aria-live="polite"></div></section>`;
 }
 
 function suggestionStrip() {
@@ -428,19 +427,6 @@ function readWebsitePreferences() {
   }
 }
 
-function readProfile() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
-    return {
-      name: typeof stored.name === "string" && stored.name.trim() ? stored.name.trim().slice(0, 40) : "My Profile",
-      avatar: typeof stored.avatar === "string" ? stored.avatar : "P"
-    };
-  } catch (error) {
-    console.error("Unable to read local profile:", error);
-    return { name: "My Profile", avatar: "P" };
-  }
-}
-
 function readWatchlist() {
   try {
     const stored = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || "[]");
@@ -451,24 +437,10 @@ function readWatchlist() {
   }
 }
 
-function updateProfileMenuIdentity() {
-  const profile = readProfile();
-  const avatar = document.querySelector("#profile-menu-avatar");
-  const name = document.querySelector("#profile-menu-name");
-  const button = document.querySelector("#settings-button");
-  if (avatar) avatar.textContent = profile.avatar;
-  if (name) name.textContent = profile.name;
-  if (button && profile.avatar !== "P") {
-    button.innerHTML = `<span class="profile-avatar">${escapeHtml(profile.avatar)}</span>`;
-    button.setAttribute("aria-label", `${profile.name} profile menu`);
-  }
-}
-
 function applyWebsitePreferences() {
   const preferences = readWebsitePreferences();
   document.body.dataset.theme = preferences.theme;
   document.documentElement.lang = preferences.language.slice(0, 2);
-  updateProfileMenuIdentity();
 }
 
 function isWatchlisted(type, id) {
@@ -1175,7 +1147,6 @@ document.addEventListener("click", async (event) => {
   }
   if (action === "hero-prev") navigateHero(-1);
   if (action === "hero-next") navigateHero(1);
-  if (action === "open-settings") openSettings();
   if (action === "suggest-movie") suggestMovie();
   if (action === "details") window.location.hash = `#/${type}/${id}`;
   if (action === "play") watchItem(type, id, target.dataset.season, target.dataset.episode, {
@@ -1255,7 +1226,6 @@ document.addEventListener("change", (event) => {
   }
 });
 
-document.querySelector("#settings-button").addEventListener("click", openSettings);
 const languageNav = document.querySelector("#language-nav");
 const languageTrigger = document.querySelector("#language-trigger");
 
