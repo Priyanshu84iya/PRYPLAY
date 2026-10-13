@@ -2150,6 +2150,10 @@ body {
     line-height: 1.6;
   }
 
+  .player-note p {
+    overflow-wrap: anywhere;
+  }
+
   .player-note > span {
     flex: 0 0 auto;
   }

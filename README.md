@@ -26,3 +26,5 @@ Create a free TMDB account and request an API key from [TMDB API settings](https
 
 Video playback is supplied by CineSRC and subject to its availability and terms. PRYPLAY does not host video content.
 Continue Watching remembers the title and selected episode when playback is launched. The embedded player does not expose its playback position to PRYPLAY, so the app does not display or store a watch-progress percentage.
+
+The CineSRC iframe is sandboxed to disallow pop-ups and top-level redirects while retaining script, form, fullscreen, picture-in-picture, presentation, and playback support. It receives no referrer from PRYPLAY. Because it is cross-origin, PRYPLAY cannot inspect or filter ads and trackers loaded inside the provider's frame; browser extensions or network-level filtering may provide additional protection.
