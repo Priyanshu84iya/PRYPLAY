@@ -2355,6 +2355,36 @@ body {
   }
 }
 
+.watch-episode-controls {
+  width: min(1440px, 100%);
+  margin: 18px auto 0;
+}
+
+.watch-episode-panel {
+  padding: clamp(14px, 2.4vw, 22px);
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 12px;
+  background: rgba(255,255,255,.035);
+}
+
+.watch-episode-heading .eyebrow { color: var(--red); }
+.watch-episode-heading h2 { margin: 7px 0 0; font: 700 18px "Manrope",sans-serif; }
+.watch-episode-panel .season-picker { margin: 14px 0 0; padding: 0; border: 0; }
+.watch-episode-panel .season-picker select { width: min(260px, 100%); max-width: 100%; }
+.watch-episode-panel .season-picker select:disabled { opacity: .58; }
+.watch-episode-status { min-height: 0; margin: 8px 0 0; color: #aaaab2; font-size: 11px; }
+.watch-episode-status:empty { display: none; }
+.watch-episode-error { margin: 0; color: #ffc0c4; font-size: 12px; }
+#watch-recommendations .content-row { padding-top: 24px; }
+
+@media (max-width: 520px) {
+  .watch-episode-controls { margin-top: 12px; }
+  .watch-episode-panel { padding: 14px; }
+  .watch-episode-panel .season-picker { gap: 8px; }
+  .watch-episode-panel .season-picker label { flex: 1 0 100%; }
+  .watch-episode-panel .season-picker select { flex: 1 1 100%; width: 100%; }
+}
+
 html,
 body {
   min-width: 0;

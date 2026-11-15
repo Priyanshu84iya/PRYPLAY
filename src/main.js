@@ -22,6 +22,7 @@ let heroTimer = 0;
 let heroPaused = false;
 let heroTransitionToken = 0;
 let episodeRequestToken = 0;
+let watchEpisodeRequestToken = 0;
 let searchDebounceTimer = 0;
 let searchRequestController = null;
 let searchSuggestionItems = [];
@@ -1028,8 +1029,7 @@ async function renderDetails(type, id) {
   } catch (error) { setError(error); }
 }
 
-async function loadGenreRecommendations(type, id, genres) {
-  const container = document.querySelector("#detail-recommendations");
+async function loadGenreRecommendations(type, id, genres, container = document.querySelector("#detail-recommendations")) {
   if (!container) return;
   const genreIds = genres.map((genre) => genre.id).filter(Boolean);
   if (!genreIds.length) return;
@@ -1070,7 +1070,7 @@ async function loadEpisodes(showId, seasonNumber) {
     if (episodeCount) episodeCount.textContent = `${episodes.length} ${episodes.length === 1 ? "episode" : "episodes"}`;
     const showMetadata = {
       title: document.querySelector(".detail-copy h1")?.textContent || "",
-      poster: document.querySelector(".detail-poster img")?.getAttribute("src")?.match(/\/w500(\/.*)$/)?.[1] || "",
+      poster: document.querySelector(".detail-poster img")?.getAttribute("src")?.match(/\/w\d+(\/.*)$/)?.[1] || "",
       year: document.querySelector(".detail-copy .eyebrow")?.textContent.match(/\b(19|20)\d{2}\b/)?.[0] || "",
       rating: Number(document.querySelector(".detail-facts .rating")?.textContent.match(/\d+(?:\.\d+)?/)?.[0] || 0)
     };
@@ -1097,12 +1097,147 @@ function episodeCardMarkup(episode, showId, seasonNumber, showMetadata) {
   </button>`;
 }
 
-function renderWatch(type, id, season = "1", episode = "1") {
-  setActiveNav("");
-  const src = type === "tv"
+function watchEmbedUrl(type, id, season = "1", episode = "1") {
+  return type === "tv"
     ? `https://cinesrc.st/embed/tv/${encodeURIComponent(id)}?s=${encodeURIComponent(season)}&e=${encodeURIComponent(episode)}`
     : `https://cinesrc.st/embed/movie/${encodeURIComponent(id)}`;
-  page.innerHTML = `<section class="watch-page"><div class="watch-topbar"><button class="back-link" data-action="back">${icon("back")} Back</button><span class="watch-brand"><span class="brand-mark">P</span> PRYPLAY <span class="watch-divider">/</span> PLAYER</span><a href="https://cinesrc.st/docs" target="_blank" rel="noopener noreferrer" class="player-help">Player help ↗</a></div><div class="player-frame"><iframe src="${src}" title="Video player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe></div><div class="player-note"><span>ⓘ</span><p>CineSRC is a third-party player, so PRYPLAY cannot reliably filter ads and trackers inside it. For optional browser-level filtering, see the <a href="https://adguard.com/en/adguard-browser-extension/overview.html" target="_blank" rel="noopener noreferrer">official AdGuard browser extension</a>. PRYPLAY does not host video content.</p></div></section>`;
+}
+
+function renderWatch(type, id, season = "1", episode = "1") {
+  setActiveNav("");
+  page.innerHTML = `<section class="watch-page"><div class="watch-topbar"><button class="back-link" data-action="back">${icon("back")} Back</button><span class="watch-brand"><span class="brand-mark">P</span> PRYPLAY <span class="watch-divider">/</span> PLAYER</span><a href="https://cinesrc.st/docs" target="_blank" rel="noopener noreferrer" class="player-help">Player help ↗</a></div><div class="player-frame"><iframe id="watch-player" src="${watchEmbedUrl(type, id, season, episode)}" title="Video player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe></div>${type === "tv" ? '<div id="watch-episode-controls" class="watch-episode-controls" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episode choices...</span></div></div>' : ""}<div class="player-note"><span>ⓘ</span><p>CineSRC is a third-party player, so PRYPLAY cannot reliably filter ads and trackers inside it. For optional browser-level filtering, see the <a href="https://adguard.com/en/adguard-browser-extension/overview.html" target="_blank" rel="noopener noreferrer">official AdGuard browser extension</a>. PRYPLAY does not host video content.</p></div></section><div id="watch-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+  loadWatchMetadata(type, id, season, episode);
+}
+
+async function loadWatchMetadata(type, id, seasonNumber, episodeNumber) {
+  const recommendationContainer = document.querySelector("#watch-recommendations");
+  try {
+    const item = await api(`/${type}/${id}`);
+    if (!recommendationContainer?.isConnected) return;
+    loadGenreRecommendations(type, id, item.genres || [], recommendationContainer);
+    if (type === "tv") await renderWatchEpisodeControls(item, id, seasonNumber, episodeNumber);
+  } catch (error) {
+    if (recommendationContainer?.isConnected) {
+      recommendationContainer.innerHTML = `<section class="content-row"><p class="recommendation-state recommendation-error">Suggestions couldn't be loaded: ${escapeHtml(error.message || "Please try again in a moment.")}</p></section>`;
+    }
+    const controls = document.querySelector("#watch-episode-controls");
+    if (controls?.isConnected) {
+      controls.innerHTML = `<p class="watch-episode-error">${escapeHtml(error.message || "Episode choices couldn't be loaded.")}</p>`;
+    }
+  }
+}
+
+async function renderWatchEpisodeControls(show, showId, requestedSeason, requestedEpisode) {
+  const controls = document.querySelector("#watch-episode-controls");
+  if (!controls?.isConnected) return;
+  const seasons = (show.seasons || []).filter((item) => Number.isInteger(item.season_number) && item.season_number >= 0);
+  if (!seasons.length) {
+    controls.innerHTML = "";
+    return;
+  }
+  const selectedSeason = seasons.find((item) => item.season_number === Number(requestedSeason))
+    || seasons.find((item) => item.season_number === 1)
+    || seasons[0];
+  const seasonNumber = selectedSeason.season_number;
+  try {
+    const season = await api(`/tv/${showId}/season/${seasonNumber}`);
+    if (!controls.isConnected) return;
+    const episodes = season.episodes || [];
+    const hasSeasonChoices = seasons.length > 1;
+    const hasEpisodeChoices = episodes.length > 1;
+    if (!hasSeasonChoices && !hasEpisodeChoices) {
+      controls.innerHTML = "";
+      if (episodes.length) selectWatchEpisode(showId, seasonNumber, episodes[0].episode_number);
+      return;
+    }
+    const episode = episodes.find((item) => Number(item.episode_number) === Number(requestedEpisode)) || episodes[0];
+    controls.innerHTML = `<section class="watch-episode-panel"><div class="watch-episode-heading"><span class="eyebrow">KEEP WATCHING</span><h2>Change season or episode</h2></div><div class="season-picker">${hasSeasonChoices ? `<label for="watch-season-select">Season</label><select id="watch-season-select" data-show-id="${escapeHtml(showId)}" data-active-season="${seasonNumber}">${seasons.map((item) => `<option value="${item.season_number}">${escapeHtml(item.name)}</option>`).join("")}</select>` : ""}${hasEpisodeChoices || hasSeasonChoices ? `<label for="watch-episode-select">Episode</label><select id="watch-episode-select" data-show-id="${escapeHtml(showId)}" data-season-number="${seasonNumber}"></select>` : ""}</div><p id="watch-episode-status" class="watch-episode-status" aria-live="polite"></p></section>`;
+    const seasonSelect = document.querySelector("#watch-season-select");
+    if (seasonSelect) seasonSelect.value = String(seasonNumber);
+    if (hasEpisodeChoices || hasSeasonChoices) {
+      const episodeSelect = document.querySelector("#watch-episode-select");
+      episodeSelect.innerHTML = episodes.length
+        ? episodes.map((item) => `<option value="${item.episode_number}">E${String(item.episode_number).padStart(2, "0")} · ${escapeHtml(item.name || `Episode ${item.episode_number}`)}</option>`).join("")
+        : '<option value="">No episodes available</option>';
+      episodeSelect.dataset.seasonNumber = String(seasonNumber);
+      episodeSelect.disabled = episodes.length < 2;
+      if (!episodes.length) document.querySelector("#watch-episode-status").textContent = "No episodes are available in this season.";
+      if (episode) {
+        episodeSelect.value = String(episode.episode_number);
+        if (Number(requestedSeason) !== Number(seasonNumber) || Number(requestedEpisode) !== Number(episode.episode_number)) {
+          selectWatchEpisode(showId, seasonNumber, episode.episode_number);
+        }
+      }
+    } else {
+      const selectedEpisode = episode?.episode_number || 1;
+      if (Number(requestedSeason) !== Number(seasonNumber) || Number(requestedEpisode) !== Number(selectedEpisode)) {
+        selectWatchEpisode(showId, seasonNumber, selectedEpisode);
+      }
+    }
+  } catch (error) {
+    if (controls.isConnected) {
+      controls.innerHTML = `<p class="watch-episode-error">${escapeHtml(error.message || "Episode choices couldn't be loaded.")}</p>`;
+    }
+  }
+}
+
+async function loadWatchEpisodes(showId, seasonNumber, preferredEpisode = "1") {
+  const seasonSelect = document.querySelector("#watch-season-select");
+  const episodeSelect = document.querySelector("#watch-episode-select");
+  const status = document.querySelector("#watch-episode-status");
+  if (!episodeSelect) return;
+  const requestToken = ++watchEpisodeRequestToken;
+  const previousSeason = seasonSelect?.dataset.activeSeason || episodeSelect.dataset.seasonNumber;
+  const previousOptions = episodeSelect.innerHTML;
+  const previousEpisode = episodeSelect.value;
+  const previousDisabled = episodeSelect.disabled;
+  episodeSelect.disabled = true;
+  episodeSelect.innerHTML = "<option>Loading episodes...</option>";
+  if (status) status.textContent = "";
+  try {
+    const season = await api(`/tv/${showId}/season/${seasonNumber}`);
+    if (requestToken !== watchEpisodeRequestToken || !episodeSelect.isConnected) return;
+    const episodes = season.episodes || [];
+    if (!episodes.length) {
+      if (seasonSelect) seasonSelect.value = previousSeason;
+      if (status) status.textContent = "No episodes are available for this season.";
+      episodeSelect.innerHTML = previousOptions;
+      episodeSelect.value = previousEpisode;
+      episodeSelect.disabled = previousDisabled;
+      return;
+    }
+    episodeSelect.innerHTML = episodes.map((item) => `<option value="${item.episode_number}">E${String(item.episode_number).padStart(2, "0")} · ${escapeHtml(item.name || `Episode ${item.episode_number}`)}</option>`).join("");
+    const episode = episodes.find((item) => Number(item.episode_number) === Number(preferredEpisode)) || episodes[0];
+    episodeSelect.value = String(episode.episode_number);
+    episodeSelect.dataset.seasonNumber = String(seasonNumber);
+    episodeSelect.disabled = episodes.length < 2;
+    if (seasonSelect) {
+      seasonSelect.dataset.activeSeason = String(seasonNumber);
+      seasonSelect.value = String(seasonNumber);
+    }
+    selectWatchEpisode(showId, seasonNumber, episode.episode_number);
+  } catch (error) {
+    if (requestToken !== watchEpisodeRequestToken || !episodeSelect.isConnected) return;
+    if (seasonSelect) seasonSelect.value = previousSeason;
+    episodeSelect.innerHTML = previousOptions;
+    episodeSelect.value = previousEpisode;
+    episodeSelect.disabled = previousDisabled;
+    if (status) status.textContent = error.message || "Episode choices couldn't be loaded.";
+  }
+}
+
+function selectWatchEpisode(showId, seasonNumber, episodeNumber) {
+  const player = document.querySelector("#watch-player");
+  if (player) player.src = watchEmbedUrl("tv", showId, seasonNumber, episodeNumber);
+  const hash = `#/watch/tv/${encodeURIComponent(showId)}?season=${encodeURIComponent(seasonNumber)}&episode=${encodeURIComponent(episodeNumber)}`;
+  window.history.replaceState(window.history.state, "", hash);
+  const historyItems = readPlaybackHistory();
+  const historyIndex = historyItems.findIndex((item) => item.type === "tv" && String(item.id) === String(showId));
+  if (historyIndex >= 0) {
+    const [entry] = historyItems.splice(historyIndex, 1);
+    historyItems.unshift({ ...entry, season: String(seasonNumber), episode: String(episodeNumber), lastWatched: Date.now() });
+    localStorage.setItem(PLAYBACK_HISTORY_KEY, JSON.stringify(historyItems));
+  }
 }
 
 function openTrailer(key) {
@@ -1260,6 +1395,12 @@ document.addEventListener("submit", (event) => {
 document.addEventListener("change", (event) => {
   if (event.target.id === "season-select") {
     loadEpisodes(document.querySelector("#episode-select").dataset.showId, Number(event.target.value));
+  }
+  if (event.target.id === "watch-season-select") {
+    loadWatchEpisodes(event.target.dataset.showId, Number(event.target.value));
+  }
+  if (event.target.id === "watch-episode-select") {
+    selectWatchEpisode(event.target.dataset.showId, Number(event.target.dataset.seasonNumber), Number(event.target.value));
   }
   if (event.target.matches("[data-genre-filter]")) {
     const [rawPath, rawQuery = ""] = window.location.hash.slice(1).split("?");
