@@ -54,6 +54,14 @@ function imageUrl(path, size = "w500") {
   return path ? `${IMAGE_ROOT}${size}${path}` : "";
 }
 
+function responsiveImageAttrs(path, sizes, candidates = ["w185", "w342", "w500"]) {
+  const src = candidates.includes("w342") ? "w342" : candidates[0];
+  const srcset = candidates
+    .map((size) => `${escapeHtml(imageUrl(path, size))} ${Number(size.slice(1))}w`)
+    .join(", ");
+  return `src="${escapeHtml(imageUrl(path, src))}" srcset="${srcset}" sizes="${sizes}"`;
+}
+
 function titleOf(item) {
   return item.title || item.name || "Untitled";
 }
@@ -127,12 +135,13 @@ function cardMarkup(item, mediaType, playback = null) {
   mediaType = item.media_type || mediaType;
   const title = titleOf(item);
   const rating = Number(item.vote_average || 0).toFixed(1);
-  const poster = imageUrl(item.poster_path, "w500");
+  const poster = item.poster_path;
+  const posterSizes = "(max-width: 420px) 37vw, (max-width: 760px) 27vw, (max-width: 1200px) 13.3vw, 188px";
   const posterAction = playback ? "play" : "details";
   const playData = playback ? ` data-season="${playback.season || ""}" data-episode="${playback.episode || ""}" data-title="${escapeHtml(title)}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}"` : "";
   return `<article class="movie-card" data-card="${mediaType}:${item.id}" tabindex="0" aria-label="View ${escapeHtml(title)}">
     <button class="card-poster" data-action="${posterAction}" data-type="${mediaType}" data-id="${item.id}"${playData} aria-label="${playback ? "Continue watching" : "View details for"} ${escapeHtml(title)}">
-      ${poster ? `<img src="${poster}" alt="" loading="lazy">` : '<span class="poster-placeholder">PRY<span>PLAY</span></span>'}
+      ${poster ? `<img ${responsiveImageAttrs(poster, posterSizes)} alt="" loading="lazy" decoding="async">` : '<span class="poster-placeholder">PRY<span>PLAY</span></span>'}
       <span class="poster-shade"></span>
       <span class="card-play">${icon("play")}${playback ? '<span class="continue-badge">CONTINUE</span>' : ""}</span>
       <span class="rating-badge">${icon("star")} ${rating}</span>
@@ -188,7 +197,7 @@ function topTenMarkup(title, items, type, link) {
     return `<article class="top-ten-card" data-card="${mediaType}:${item.id}">
       <span class="top-ten-rank" aria-hidden="true">${index + 1}</span>
       <button class="top-ten-poster" data-action="details" data-type="${mediaType}" data-id="${item.id}" aria-label="View number ${index + 1}: ${escapeHtml(titleOf(item))}">
-        <img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster" loading="lazy">
+        <img ${responsiveImageAttrs(item.poster_path, "(max-width: 420px) 51vw, (max-width: 760px) 43vw, 20vw")} alt="${escapeHtml(titleOf(item))} poster" loading="lazy" decoding="async">
         ${isRecentlyAdded ? '<span class="recently-added-badge">Recently Added</span>' : ""}
         <span class="top-ten-poster-shade"></span>
         <span class="top-ten-card-play">${icon("play")}</span>
@@ -247,7 +256,7 @@ function renderSearchSuggestions(items, query) {
     const poster = imageUrl(item.poster_path, "w92");
     const label = type === "tv" ? "TV Show" : "Movie";
     return `<button class="search-suggestion" id="search-suggestion-${index}" type="button" role="option" aria-selected="false" data-search-index="${index}" data-type="${type}" data-id="${item.id}">
-      <span class="search-suggestion-poster">${poster ? `<img src="${poster}" alt="" loading="lazy">` : '<span class="search-poster-fallback">P</span>'}</span>
+      <span class="search-suggestion-poster">${poster ? `<img src="${poster}" alt="" loading="lazy" decoding="async">` : '<span class="search-poster-fallback">P</span>'}</span>
       <span class="search-suggestion-copy"><span class="search-suggestion-title">${highlightSearchText(title, query)}</span><span class="search-suggestion-meta">${escapeHtml(yearOf(item) || "Release date unknown")}<span aria-hidden="true">·</span>${label}</span></span>
       <span class="search-suggestion-type">${label}</span>
     </button>`;
@@ -381,11 +390,13 @@ async function categoryMarkup(movieGenres, tvGenres, mediaSamples) {
   }));
 
   const cards = mergedGenres.map((genre, index) => {
-    const image = images[index] ? imageUrl(images[index], "w780") : "";
+    const image = images[index]
+      ? `<img class="genre-tile-image" ${responsiveImageAttrs(images[index], "(max-width: 760px) 188px, (max-width: 1050px) 25vw, 19vw", ["w185", "w342"])} alt="" loading="lazy" decoding="async">`
+      : "";
     const params = new URLSearchParams({ name: genre.name });
     if (genre.tvId) params.set("tv", genre.tvId);
-    return `<a class="genre-tile genre-${index % 6}" href="#/genre/${genre.movieId || 0}?${params}" style="${image ? `--genre-image:url('${image}')` : ""}" aria-label="Explore ${escapeHtml(genre.name)} movies and shows">
-      <span class="genre-tile-copy"><span class="genre-tile-kicker">DISCOVER</span><span class="genre-tile-name">${escapeHtml(genre.name)}</span></span><span class="genre-arrow" aria-hidden="true">↗</span>
+    return `<a class="genre-tile genre-${index % 6}" href="#/genre/${genre.movieId || 0}?${params}" aria-label="Explore ${escapeHtml(genre.name)} movies and shows">
+      ${image}<span class="genre-tile-copy"><span class="genre-tile-kicker">DISCOVER</span><span class="genre-tile-name">${escapeHtml(genre.name)}</span></span><span class="genre-arrow" aria-hidden="true">↗</span>
     </a>`;
   }).join("");
   return `<div class="genre-grid genres-page-grid">${cards}</div>`;
@@ -684,7 +695,7 @@ async function suggestMovie() {
     const choices = (data.results || []).filter((item) => item.poster_path && item.vote_average >= 6);
     if (!choices.length) throw new Error("No movie suggestions are available right now. Try again.");
     const movie = choices[Math.floor(Math.random() * choices.length)];
-    result.innerHTML = `<article class="suggestion-card"><img src="${imageUrl(movie.poster_path, "w342")}" alt="" loading="lazy"><div class="suggestion-copy"><span class="eyebrow">TONIGHT'S PICK</span><h3>${escapeHtml(titleOf(movie))}</h3><p>${escapeHtml(yearOf(movie))} <span>·</span> <span class="rating">${icon("star")} ${Number(movie.vote_average || 0).toFixed(1)}</span></p><p class="suggestion-overview">${escapeHtml(movie.overview || "A popular pick from TMDB.")}</p><div class="suggestion-actions"><button class="button button-primary" data-action="play" data-type="movie" data-id="${movie.id}" data-title="${escapeHtml(titleOf(movie))}" data-poster="${escapeHtml(movie.poster_path || "")}" data-year="${escapeHtml(yearOf(movie))}" data-rating="${Number(movie.vote_average || 0)}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="movie" data-id="${movie.id}">More info</button></div></div><button class="suggestion-again" data-action="suggest-movie" aria-label="Suggest another movie">↻</button></article>`;
+    result.innerHTML = `<article class="suggestion-card"><img ${responsiveImageAttrs(movie.poster_path, "(max-width: 760px) 73px, 89px", ["w92", "w185", "w342"])} alt="" loading="lazy" decoding="async"><div class="suggestion-copy"><span class="eyebrow">TONIGHT'S PICK</span><h3>${escapeHtml(titleOf(movie))}</h3><p>${escapeHtml(yearOf(movie))} <span>·</span> <span class="rating">${icon("star")} ${Number(movie.vote_average || 0).toFixed(1)}</span></p><p class="suggestion-overview">${escapeHtml(movie.overview || "A popular pick from TMDB.")}</p><div class="suggestion-actions"><button class="button button-primary" data-action="play" data-type="movie" data-id="${movie.id}" data-title="${escapeHtml(titleOf(movie))}" data-poster="${escapeHtml(movie.poster_path || "")}" data-year="${escapeHtml(yearOf(movie))}" data-rating="${Number(movie.vote_average || 0)}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="movie" data-id="${movie.id}">More info</button></div></div><button class="suggestion-again" data-action="suggest-movie" aria-label="Suggest another movie">↻</button></article>`;
   } catch (error) {
     result.innerHTML = `<p class="suggestion-error">${escapeHtml(error.message || "Couldn't find a suggestion. Please try again.")}</p>`;
   }
@@ -693,7 +704,7 @@ async function suggestMovie() {
 function heroMarkup(item) {
   heroIndex = Math.max(0, heroItems.indexOf(item));
   return `<section class="hero" aria-roledescription="carousel" aria-label="Featured titles">
-    <img class="hero-backdrop is-active" src="${imageUrl(item.backdrop_path, "original")}" alt="" fetchpriority="high">
+    <img class="hero-backdrop is-active" ${responsiveImageAttrs(item.backdrop_path, "100vw", ["w780", "w1280"])} alt="" fetchpriority="high" loading="eager" decoding="async">
     <img class="hero-backdrop" alt="" aria-hidden="true">
     <div class="hero-vignette"></div>
     ${heroContentMarkup(item)}
@@ -768,10 +779,15 @@ function showHeroSlide(index) {
   const inactiveImage = [...hero.querySelectorAll(".hero-backdrop")].find((image) => !image.classList.contains("is-active"));
   if (!inactiveImage) return;
   const token = ++heroTransitionToken;
-  const nextImageUrl = imageUrl(item.backdrop_path, "original");
+  const nextImageUrl = imageUrl(item.backdrop_path, "w1280");
   const nextImage = new Image();
+  nextImage.srcset = item.backdrop_path ? `${imageUrl(item.backdrop_path, "w780")} 780w, ${nextImageUrl} 1280w` : "";
+  nextImage.sizes = "100vw";
+  nextImage.decoding = "async";
   nextImage.onload = () => {
     if (token !== heroTransitionToken || !hero.isConnected) return;
+    inactiveImage.srcset = nextImage.srcset;
+    inactiveImage.sizes = nextImage.sizes;
     inactiveImage.src = nextImageUrl;
     inactiveImage.classList.add("is-active");
     hero.querySelectorAll(".hero-backdrop.is-active").forEach((image) => {
@@ -999,14 +1015,14 @@ async function renderDetails(type, id) {
       api(`/${type}/${id}`), api(`/${type}/${id}/videos`), api(`/${type}/${id}/credits`)
     ]);
     const trailer = (videos.results || []).find((video) => video.site === "YouTube" && (video.type === "Trailer" || video.type === "Teaser"));
-    const backdrop = imageUrl(item.backdrop_path, "original");
+    const backdrop = imageUrl(item.backdrop_path, "w1280");
     const genres = (item.genres || []).map((genre) => `<span class="genre-chip">${escapeHtml(genre.name)}</span>`).join("");
     const cast = (credits.cast || []).slice(0, 5).map((person) => person.name).join(" · ");
     let seasons = "";
     if (type === "tv") {
       seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${(item.seasons || []).filter((season) => season.season_number > 0).map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Play episode</button></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
     }
-    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section><div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img ${responsiveImageAttrs(item.poster_path, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(titleOf(item))} poster" loading="eager" decoding="async">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section><div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
     loadGenreRecommendations(type, id, item.genres || []);
     if (type === "tv") await loadEpisodes(id, Number(document.querySelector("#season-select")?.value || 1));
   } catch (error) { setError(error); }
@@ -1070,13 +1086,13 @@ async function loadEpisodes(showId, seasonNumber) {
 
 function episodeCardMarkup(episode, showId, seasonNumber, showMetadata) {
   const episodeNumber = Number(episode.episode_number);
-  const thumbnail = episode.still_path ? imageUrl(episode.still_path, "w500") : "";
+  const thumbnail = episode.still_path;
   const runtime = Number(episode.runtime);
   const duration = runtime > 0 ? `${runtime} min` : "Episode";
   const summary = episode.overview?.trim() || "Episode details are not available.";
   const number = String(episodeNumber).padStart(2, "0");
   return `<button class="episode-card" type="button" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${episodeNumber}" data-title="${escapeHtml(showMetadata.title)}" data-poster="${escapeHtml(showMetadata.poster)}" data-year="${escapeHtml(showMetadata.year)}" data-rating="${Number(showMetadata.rating || 0)}" aria-label="Play episode ${number}: ${escapeHtml(episode.name || `Episode ${episodeNumber}`)}">
-    <span class="episode-thumbnail">${thumbnail ? `<img src="${thumbnail}" alt="" loading="lazy">` : '<span class="episode-thumbnail-fallback">PRY<span>PLAY</span></span>'}<span class="episode-play-overlay">${icon("play")}</span><span class="episode-number">E${number}</span></span>
+    <span class="episode-thumbnail">${thumbnail ? `<img ${responsiveImageAttrs(thumbnail, "(max-width: 480px) 36vw, 27vw", ["w185", "w342", "w500"])} alt="" loading="lazy" decoding="async">` : '<span class="episode-thumbnail-fallback">PRY<span>PLAY</span></span>'}<span class="episode-play-overlay">${icon("play")}</span><span class="episode-number">E${number}</span></span>
     <span class="episode-card-copy"><span class="episode-card-topline"><span>EPISODE ${number}</span><span class="episode-duration">${escapeHtml(duration)}</span></span><span class="episode-card-title">${escapeHtml(episode.name || `Episode ${episodeNumber}`)}</span><span class="episode-card-description">${escapeHtml(summary)}</span></span>
   </button>`;
 }
