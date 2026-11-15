@@ -616,6 +616,12 @@ body {
 .season-picker { border-color: rgba(255,255,255,.12); }
 .season-picker select { border-radius: 8px; }
 .episode-play { border-radius: 30px; }
+.detail-recommendations { position: relative; z-index: 1; }
+.detail-recommendations .content-row { padding-top: 27px; }
+.detail-recommendations .section-heading .eyebrow { color: var(--red); }
+.recommendation-state { display: flex; align-items: center; gap: 11px; min-height: 54px; color: #aaaab3; font-size: 12px; }
+.recommendation-state .loader { width: 21px; height: 21px; flex: 0 0 auto; }
+.recommendation-error { color: #ffc0c4; }
 
 .watch-page { width: min(1440px, 100%); margin: 0 auto; padding: 106px var(--page-gutter) 48px; }
 .player-frame { border-radius: 12px; border-color: rgba(255,255,255,.13); }

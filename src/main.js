@@ -1006,9 +1006,35 @@ async function renderDetails(type, id) {
     if (type === "tv") {
       seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${(item.seasons || []).filter((season) => season.season_number > 0).map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Play episode</button></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
     }
-    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section>`;
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img src="${imageUrl(item.poster_path, "w500")}" alt="${escapeHtml(titleOf(item))} poster">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section><div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+    loadGenreRecommendations(type, id, item.genres || []);
     if (type === "tv") await loadEpisodes(id, Number(document.querySelector("#season-select")?.value || 1));
   } catch (error) { setError(error); }
+}
+
+async function loadGenreRecommendations(type, id, genres) {
+  const container = document.querySelector("#detail-recommendations");
+  if (!container) return;
+  const genreIds = genres.map((genre) => genre.id).filter(Boolean);
+  if (!genreIds.length) return;
+  const genreName = genres[0].name;
+  container.innerHTML = `<section class="content-row"><div class="section-heading"><div><span class="eyebrow">MORE IN THIS GENRE</span><h2>More ${escapeHtml(genreName)}</h2></div></div><div class="recommendation-state"><span class="loader"></span><span>Finding more ${escapeHtml(genreName)} ${type === "tv" ? "shows" : "movies"}...</span></div></section>`;
+  try {
+    const data = await api(`/discover/${type}`, {
+      with_genres: genreIds.join("|"),
+      sort_by: "popularity.desc",
+      "vote_count.gte": 50,
+      page: 1
+    });
+    if (!container.isConnected) return;
+    const recommendations = (data.results || []).filter((item) => String(item.id) !== String(id));
+    container.innerHTML = recommendations.length
+      ? rowMarkup(`More ${genreName}`, recommendations, type)
+      : `<section class="content-row"><div class="section-heading"><div><span class="eyebrow">MORE IN THIS GENRE</span><h2>More ${escapeHtml(genreName)}</h2></div></div><p class="recommendation-state">There aren't any more ${type === "tv" ? "shows" : "movies"} in this genre right now.</p></section>`;
+  } catch (error) {
+    if (!container.isConnected) return;
+    container.innerHTML = `<section class="content-row"><div class="section-heading"><div><span class="eyebrow">MORE IN THIS GENRE</span><h2>More ${escapeHtml(genreName)}</h2></div></div><p class="recommendation-state recommendation-error">Genre suggestions couldn't be loaded: ${escapeHtml(error.message || "Please try again in a moment.")}</p></section>`;
+  }
 }
 
 async function loadEpisodes(showId, seasonNumber) {
