@@ -4,9 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#09090b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="PRYPLAY" />
     <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.themoviedb.org https://app.ashna.ai; frame-src https://cinesrc.st https://www.youtube-nocookie.com https://app.ashna.ai; object-src 'none'; base-uri 'self'" />
     <meta name="description" content="Discover your next favorite movie or series on PRYPLAY." />
     <title>PRYPLAY — Stories worth staying in for</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/pwa-icon-192.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/pwa-icon-192.png" />
     <link rel="preconnect" href="https://image.tmdb.org" />
     <link rel="preconnect" href="https://api.themoviedb.org" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -40,6 +45,10 @@
           </div>
         </nav>
         <div class="header-actions">
+          <button class="theme-toggle icon-button" id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode" aria-pressed="false">
+            <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.6 8.6 0 1 0 11 11z"/></svg>
+          </button>
           <div class="search-shell" id="search-shell">
             <form class="header-search" id="search-form" role="search" autocomplete="off">
               <button class="search-toggle" id="search-toggle" type="button" aria-label="Open search" aria-expanded="false">
@@ -91,5 +100,16 @@
     <div id="toast-root" aria-live="polite"></div>
     <script src="https://app.ashna.ai/embed/agent-widget.js" data-agent-id="6a7f5e233bac6a8a9a47b697" data-token="eyJhbGciOiJIUzI1NiJ9.eyJhZ2VudElkIjoiNmE3ZjVlMjMzYmFjNmE4YTlhNDdiNjk3IiwidXNlcklkIjoiNmE3NmU1MzE4NDc2ZmNhM2FhZDUxOGUwIiwiYWxsb3dlZE9yaWdpbnMiOlsicHJ5cGxheS52ZXJjZWwuYXBwIl0sIm9yaWdpbkRvbWFpbiI6InByeXBsYXkudmVyY2VsLmFwcCIsImFzc2lnbmVkT3JnSWQiOiIiLCJpYXQiOjE3OTQ3MzEyOTMsImlzcyI6ImFzaG5hQUkiLCJhdWQiOiJhc2huYUFJIiwic3ViIjoiNmE3ZjVlMjMzYmFjNmE4YTlhNDdiNjk3In0.lw08q8nb2_UrAQmdR53V3zJis6wo2lUCiJprz3crrD4" data-view="sidebar" data-icon-color="#dc2626" data-icon-shape="circle" data-icon-style="bot" async></script>
     <script type="module" src="/src/main.js"></script>
+    <aside class="pwa-install-banner" id="pwa-install-banner" aria-labelledby="pwa-install-title" aria-live="polite" hidden>
+      <span class="pwa-install-icon" aria-hidden="true">P</span>
+      <div class="pwa-install-copy">
+        <h2 id="pwa-install-title">Install PRYPLAY</h2>
+        <p id="pwa-install-message">Add PRYPLAY to your device for quick access.</p>
+      </div>
+      <div class="pwa-install-actions">
+        <button class="pwa-install-button" id="pwa-install-button" type="button">Install</button>
+        <button class="pwa-install-dismiss" id="pwa-install-dismiss" type="button" aria-label="Dismiss install option">×</button>
+      </div>
+    </aside>
   </body>
 </html>

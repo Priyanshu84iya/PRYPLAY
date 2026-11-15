@@ -22,6 +22,9 @@ Create a free TMDB account and request an API key from [TMDB API settings](https
 - Personalized homepage shelves with TMDB-backed discovery, refresh-shuffled ordering and persistent pinned sections
 - Continue Watching shortcuts for recently launched titles and the last selected TV episode
 - CineSRC embed player routes using the actual TMDB title ID
+- Ashna AI assistant widget embedded from the site header
+- Installable PWA with a browser-aware install option and offline app shell
+- Persistent dark and light appearance modes
 - Responsive layout, loading states, API error feedback and mobile navigation
 
 Video playback is supplied by CineSRC and subject to its availability and terms. PRYPLAY does not host video content.
@@ -31,4 +34,12 @@ PRYPLAY is a Vite frontend with a small Vercel function for relaying TMDB API re
 
 On Vercel, TMDB API requests are relayed through the same-origin `/api/tmdb` function, reducing failures when a visitor's network cannot resolve or reach TMDB's API host. Local development continues to call TMDB directly. The TMDB key remains a public client-side credential and is sent to the Vercel function in a request header. This relay cannot fix outages or DNS filtering affecting the website's own Vercel domain, and TMDB images still load directly from TMDB's image CDN.
 
-The page's Content Security Policy allowlists CineSRC and YouTube's privacy-enhanced embed origin for frames. The CineSRC iframe is sandboxed to disallow pop-ups and top-level redirects while retaining script, form, fullscreen, picture-in-picture, presentation, and playback support. It receives no referrer from PRYPLAY. These restrictions reduce pop-up and redirect behavior but do not guarantee complete ad or tracker removal.
+The page's Content Security Policy allows CineSRC and YouTube's privacy-enhanced embed origin for frames, plus Ashna AI for the assistant widget's frame and connections. The CineSRC iframe is sandboxed to disallow pop-ups and top-level redirects while retaining script, form, fullscreen, picture-in-picture, presentation, and playback support. It receives no referrer from PRYPLAY. These restrictions reduce pop-up and redirect behavior but do not guarantee complete ad or tracker removal.
+
+## Ashna AI widget
+
+The Ashna AI assistant is embedded from `https://app.ashna.ai`; the site's Content Security Policy allows that host for the widget frame and connections. The embed token is origin-restricted and must authorize the exact website origin. The supplied token authorizes `https://pryplay.vercel.app`, so the widget will be blocked on local development origins. To test locally, add both `http://localhost:5173` and `http://127.0.0.1:5173` to the agent's allowed origins in Ashna, issue a new embed token, and update the `data-token` value in the widget script in `index.html`. If the site uses a different production domain, that exact origin must also be authorized and the updated token deployed.
+
+## Install PRYPLAY
+
+PRYPLAY includes a web app manifest, app icons, and a service worker for installability and offline loading of the app shell. Visitors see an install option; browsers that support native PWA installation show their install prompt after the visitor selects Install. On iOS and other browsers without that prompt, the option provides the browser-specific Add to Home Screen instructions. Install prompts require HTTPS in production; localhost is treated as secure for development.

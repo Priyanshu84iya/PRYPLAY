@@ -12,6 +12,7 @@ const toastRoot = document.querySelector("#toast-root");
 const searchInput = document.querySelector("#search-input");
 const searchForm = document.querySelector("#search-form");
 const searchToggle = document.querySelector("#search-toggle");
+const themeToggle = document.querySelector("#theme-toggle");
 const searchShell = document.querySelector("#search-shell");
 const searchSuggestions = document.querySelector("#search-suggestions");
 const header = document.querySelector("#site-header");
@@ -28,6 +29,7 @@ let searchRequestController = null;
 let searchSuggestionItems = [];
 let activeSearchSuggestion = -1;
 let toastTimer;
+let deferredInstallPrompt = null;
 let homeShuffleOrder = null;
 let activeHomeRows = [];
 const defaultPreferences = { theme: "dark", heroAutoplay: true, language: "en-US", contentType: "all" };
@@ -430,7 +432,7 @@ function readWebsitePreferences() {
     return {
       ...defaultPreferences,
       ...stored,
-      theme: stored.theme === "oled" ? "oled" : "dark",
+      theme: stored.theme === "light" ? "light" : "dark",
       heroAutoplay: stored.heroAutoplay !== false,
       language,
       contentType: ["all", "movie", "tv"].includes(stored.contentType) ? stored.contentType : "all"
@@ -451,10 +453,31 @@ function readWatchlist() {
   }
 }
 
-function applyWebsitePreferences() {
-  const preferences = readWebsitePreferences();
+function applyWebsitePreferences(preferences = readWebsitePreferences()) {
   document.body.dataset.theme = preferences.theme;
+  document.documentElement.dataset.theme = preferences.theme;
   document.documentElement.lang = preferences.language.slice(0, 2);
+  document.querySelector('meta[name="theme-color"]').content = preferences.theme === "light" ? "#f4f5f7" : "#09090b";
+}
+
+function syncThemeToggle(theme = readWebsitePreferences().theme) {
+  const nextTheme = theme === "light" ? "dark" : "light";
+  themeToggle.setAttribute("aria-label", `Switch to ${nextTheme} mode`);
+  themeToggle.setAttribute("title", `Switch to ${nextTheme} mode`);
+  themeToggle.setAttribute("aria-pressed", String(theme === "light"));
+}
+
+function toggleTheme() {
+  const preferences = readWebsitePreferences();
+  const nextPreferences = { ...preferences, theme: preferences.theme === "dark" ? "light" : "dark" };
+  try {
+    localStorage.setItem(WEBSITE_PREFERENCES_KEY, JSON.stringify(nextPreferences));
+  } catch (error) {
+    console.error("Unable to save the theme preference:", error);
+    showToast("Theme changed, but your preference could not be saved.");
+  }
+  applyWebsitePreferences(nextPreferences);
+  syncThemeToggle(nextPreferences.theme);
 }
 
 function isWatchlisted(type, id) {
@@ -1486,5 +1509,78 @@ document.addEventListener("keydown", (event) => {
     closeSearch();
   }
 });
+applyWebsitePreferences();
+syncThemeToggle();
+themeToggle.addEventListener("click", toggleTheme);
 window.addEventListener("hashchange", navigate);
 navigate();
+initializePwa();
+
+function initializePwa() {
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("/sw.js").catch((error) => {
+      console.error("PRYPLAY service worker registration failed.", error);
+    });
+  }
+
+  const banner = document.querySelector("#pwa-install-banner");
+  const message = document.querySelector("#pwa-install-message");
+  const installButton = document.querySelector("#pwa-install-button");
+  const dismissButton = document.querySelector("#pwa-install-dismiss");
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (isStandalone) return;
+
+  banner.hidden = false;
+  let showingInstructions = false;
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (!banner.hidden && showingInstructions) {
+      showingInstructions = false;
+      installButton.textContent = "Install";
+      message.textContent = "Add PRYPLAY to your device for quick access.";
+    }
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    banner.hidden = true;
+  });
+
+  installButton.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) {
+      if (showingInstructions) {
+        banner.hidden = true;
+        return;
+      }
+      const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      message.textContent = isAppleMobile
+        ? "Tap Share in your browser, then choose Add to Home Screen."
+        : "Open your browser menu and choose Install app or Add to Home Screen.";
+      installButton.textContent = "Got it";
+      showingInstructions = true;
+      return;
+    }
+
+    const installPrompt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") {
+        banner.hidden = true;
+      } else {
+        message.textContent = "PRYPLAY was not installed. You can try again from your browser menu.";
+      }
+    } catch (error) {
+      console.error("PRYPLAY install prompt failed.", error);
+      message.textContent = "Use your browser menu to install PRYPLAY or add it to your home screen.";
+    }
+  });
+
+  dismissButton.addEventListener("click", () => {
+    banner.hidden = true;
+  });
+}
