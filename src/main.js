@@ -1,4 +1,4 @@
-const API_ROOT = "https://api.themoviedb.org/3";
+const API_ROOT = import.meta.env.PROD ? "/api/tmdb" : "https://api.themoviedb.org/3";
 const IMAGE_ROOT = "https://image.tmdb.org/t/p/";
 const STORAGE_KEY = "pryplay.tmdb-api-key";
 const PLAYBACK_HISTORY_KEY = "pryplay.playback-history";
@@ -69,13 +69,15 @@ function typeOf(item, fallback = "movie") {
 
 async function api(path, params = {}, options = {}) {
   if (!apiKey) throw new Error("Add your TMDB API key in settings to load titles.");
-  const url = new URL(`${API_ROOT}${path}`);
-  url.searchParams.set("api_key", apiKey);
+  const url = new URL(`${API_ROOT}${path}`, window.location.origin);
+  const headers = new Headers(options.headers);
+  if (import.meta.env.PROD) headers.set("X-TMDB-API-Key", apiKey);
+  else url.searchParams.set("api_key", apiKey);
   url.searchParams.set("language", readWebsitePreferences().language || "en-US");
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
   }
-  const response = await fetch(url, options);
+  const response = await fetch(url, { ...options, headers });
   if (!response.ok) {
     let detail = "";
     try {
