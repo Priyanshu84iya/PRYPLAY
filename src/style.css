@@ -26,7 +26,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .site-header.scrolled { background: rgba(9,9,11,.95); border-bottom-color: var(--line); backdrop-filter: blur(16px); }
 .brand { display: inline-flex; align-items: center; gap: 1px; font: 800 19px "Manrope", sans-serif; letter-spacing: -.8px; white-space: nowrap; }
 .brand > span:last-child { color: var(--red); }
-.brand-mark { width: 25px; height: 25px; background: var(--red); color: white; border-radius: 7px 7px 7px 2px; display: inline-grid; place-items: center; margin-right: 8px; font: 800 14px "Manrope", sans-serif; letter-spacing: 0; }
+.brand-mark { width: 25px; height: 25px; display: inline-block; flex: 0 0 auto; object-fit: cover; border-radius: 7px 7px 7px 2px; margin-right: 8px; }
 .main-nav { display: flex; align-items: center; gap: 30px; height: 100%; }
 .main-nav a { color: #aaaab2; font-size: 13px; font-weight: 600; transition: color .2s; position: relative; }
 .main-nav a:hover, .main-nav a.active { color: #fff; }
@@ -385,7 +385,6 @@ body {
   width: 27px;
   height: 27px;
   border-radius: 8px 8px 8px 3px;
-  box-shadow: 0 0 22px rgba(239,62,77,.24);
 }
 
 .main-nav { gap: clamp(16px, 2.6vw, 33px); }
@@ -2598,12 +2597,10 @@ body[data-theme="light"] .pwa-install-banner { color: #202127; border-color: rgb
 .pwa-install-icon {
   width: 42px;
   height: 42px;
-  display: grid;
-  place-items: center;
+  display: block;
+  flex: 0 0 auto;
+  object-fit: cover;
   border-radius: 12px 12px 12px 3px;
-  color: #fff;
-  background: var(--red);
-  font: 800 22px "Manrope", sans-serif;
 }
 .pwa-install-copy { min-width: 0; }
 .pwa-install-copy h2 { margin: 0; font: 700 13px "Manrope", sans-serif; }
