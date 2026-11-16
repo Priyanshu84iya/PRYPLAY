@@ -1,6 +1,10 @@
 {
-  "name": "pryplay icon",
-  "short_name": "pryplay icon",
+  "name": "PRYPLAY — Stories worth staying in for",
+  "short_name": "PRYPLAY",
+  "description": "Discover your next favorite movie or series.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
@@ -21,8 +25,8 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#000000",
-  "background_color": "#000000",
+  "theme_color": "#09090b",
+  "background_color": "#09090b",
   "display": "standalone",
   "start_url": "/"
 }
