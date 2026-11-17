@@ -2569,6 +2569,101 @@ body[data-theme="light"] .footer-social-link:hover { color: #202127; background:
 body[data-theme="light"] .footer-bottom { border-color: rgba(29,31,38,.12); }
 body[data-theme="light"] .pwa-install-banner { color: #202127; border-color: rgba(29,31,38,.13); background: rgba(255,255,255,.97); }
 
+.splash-screen {
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding:
+    max(24px, env(safe-area-inset-top))
+    max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom))
+    max(24px, env(safe-area-inset-left));
+  color: #f7f7f8;
+  background: #09090b;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .35s ease, visibility .35s ease;
+}
+
+.splash-screen.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.splash-word-card {
+  --splash-word-bg: #111;
+  max-width: calc(100vw - 32px);
+  padding: 14px clamp(14px, 5vw, 30px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--splash-word-bg);
+}
+
+.splash-word-loader {
+  display: flex;
+  height: 50px;
+  align-items: center;
+  color: #7c7c7c;
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(17px, 5.4vw, 25px);
+  font-weight: 600;
+  line-height: 50px;
+  white-space: nowrap;
+}
+
+.splash-word-loader p {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.splash-words {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.splash-words::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: linear-gradient(
+    var(--splash-word-bg) 10%,
+    transparent 30%,
+    transparent 70%,
+    var(--splash-word-bg) 90%
+  );
+  content: "";
+}
+
+.splash-word {
+  display: block;
+  height: 100%;
+  padding-left: 6px;
+  color: #f04452;
+  animation: splash-spin-words 4s infinite;
+}
+
+@keyframes splash-spin-words {
+  10% { transform: translateY(-102%); }
+  25% { transform: translateY(-100%); }
+  35% { transform: translateY(-202%); }
+  50% { transform: translateY(-200%); }
+  60% { transform: translateY(-302%); }
+  75% { transform: translateY(-300%); }
+  85% { transform: translateY(-402%); }
+  100% { transform: translateY(-400%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-word { animation: none !important; }
+  .splash-screen { transition: none; }
+}
+
 @media (max-width: 420px) {
   .theme-toggle { width: 30px; height: 30px; flex-basis: 30px; }
   .theme-toggle svg { width: 15px; height: 15px; }

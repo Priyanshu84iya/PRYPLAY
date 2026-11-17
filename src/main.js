@@ -16,6 +16,7 @@ const themeToggle = document.querySelector("#theme-toggle");
 const searchShell = document.querySelector("#search-shell");
 const searchSuggestions = document.querySelector("#search-suggestions");
 const header = document.querySelector("#site-header");
+const splashScreen = document.querySelector("#splash-screen");
 let apiKey = ENV_API_KEY || localStorage.getItem(STORAGE_KEY) || "";
 let heroItems = [];
 let heroIndex = 0;
@@ -1325,6 +1326,15 @@ function navigate() {
     const [type, id] = path.slice(1).split("/");
     renderDetails(type, id);
   } else renderHome();
+  dismissSplashScreen();
+}
+
+function dismissSplashScreen() {
+  if (!splashScreen || splashScreen.classList.contains("is-hidden")) return;
+  window.setTimeout(() => {
+    splashScreen.classList.add("is-hidden");
+    splashScreen.setAttribute("aria-hidden", "true");
+  }, 5000);
 }
 
 document.addEventListener("click", async (event) => {
