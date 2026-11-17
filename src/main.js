@@ -79,6 +79,13 @@ function typeOf(item, fallback = "movie") {
   return item.media_type === "tv" || item.first_air_date || fallback === "tv" ? "tv" : "movie";
 }
 
+class NetworkConnectionError extends Error {
+  constructor() {
+    super("PRYPLAY couldn't reach the network. Check your connection and try again.");
+    this.name = "NetworkConnectionError";
+  }
+}
+
 async function api(path, params = {}, options = {}) {
   if (!apiKey) throw new Error("Add your TMDB API key in settings to load titles.");
   const url = new URL(`${API_ROOT}${path}`, window.location.origin);
@@ -89,7 +96,13 @@ async function api(path, params = {}, options = {}) {
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
   }
-  const response = await fetch(url, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(url, { ...options, headers });
+  } catch (error) {
+    if (error instanceof TypeError) throw new NetworkConnectionError();
+    throw error;
+  }
   if (!response.ok) {
     let detail = "";
     try {
@@ -108,7 +121,64 @@ function setLoading(label = "Finding something good...") {
 }
 
 function setError(error) {
+  if (error instanceof NetworkConnectionError || !navigator.onLine) {
+    renderNetworkError();
+    return;
+  }
   page.innerHTML = `<section class="state-screen error-state"><span class="state-icon">!</span><h1>We hit a little snag</h1><p>${escapeHtml(error.message || "Please try again in a moment.")}</p><button class="button button-primary" data-action="retry">Try again</button></section>`;
+}
+
+function errorTvMarkup(screen, variant) {
+  return `<div class="error-art error-art-${variant}" aria-hidden="true">
+    <span class="error-art-glow"></span>
+    <span class="error-art-badge">${variant === "network" ? "SIGNAL LOST" : "LOST SCENE"}</span>
+    <div class="error-tv-antenna"><span></span></div>
+    <div class="error-tv">
+      <div class="error-tv-bezel"><div class="error-tv-screen">${screen}</div></div>
+      <div class="error-tv-controls"><span></span><span></span><i></i></div>
+    </div>
+    <span class="error-tv-foot error-tv-foot-left"></span>
+    <span class="error-tv-foot error-tv-foot-right"></span>
+  </div>`;
+}
+
+function renderNetworkError() {
+  const offline = !navigator.onLine;
+  const screen = `<span class="error-tv-brand">PRYPLAY</span>
+    <strong class="error-tv-signal">NO SIGNAL</strong>
+    <span class="error-tv-caption">CHECK YOUR CONNECTION</span>`;
+  page.innerHTML = `<section class="app-error-screen network-error" aria-labelledby="network-error-title">
+    ${errorTvMarkup(screen, "network")}
+    <div class="error-copy">
+      <span class="eyebrow">CONNECTION INTERRUPTED</span>
+      <h1 id="network-error-title">No Internet<br><span>Connection.</span></h1>
+      <p>Looks like we lost the signal. Check your connection and we’ll get your next story back on screen.</p>
+      <div class="connection-status ${offline ? "is-offline" : "is-unreachable"}" role="status">
+        <span class="connection-status-dot" aria-hidden="true"></span>
+        ${offline ? "You’re offline" : "Network unavailable"}
+      </div>
+      <button class="button button-primary error-retry-button" type="button" data-action="retry-network">
+        Try again <span aria-hidden="true">↻</span>
+      </button>
+    </div>
+  </section>`;
+}
+
+function renderNotFound() {
+  const screen = `<span class="error-tv-brand">PRYPLAY ORIGINALS</span>
+    <strong class="error-tv-number">404</strong>
+    <span class="error-tv-caption">SCENE NOT FOUND</span>`;
+  page.innerHTML = `<section class="app-error-screen not-found-error" aria-labelledby="not-found-title">
+    ${errorTvMarkup(screen, "not-found")}
+    <div class="error-copy">
+      <span class="eyebrow">OUT OF FRAME</span>
+      <h1 id="not-found-title">Oops! Page<br><span>not found.</span></h1>
+      <p>This story seems to have taken a different turn. Let’s get you back to something good.</p>
+      <a class="button button-primary error-retry-button" href="#/">
+        Go to Home <span aria-hidden="true">→</span>
+      </a>
+    </div>
+  </section>`;
 }
 
 function showToast(message) {
@@ -535,6 +605,7 @@ async function fetchDiscovery(path, params) {
     const data = await api(path, params);
     return { items: data.results || [], error: "" };
   } catch (error) {
+    if (error instanceof NetworkConnectionError) throw error;
     console.error(`Unable to load homepage discovery row from ${path}:`, error);
     return { items: [], error: "This row couldn't be loaded. Refresh to try again." };
   }
@@ -559,6 +630,7 @@ async function fetchKeywordDiscovery(query) {
     });
     return { items: results.results || [], error: "" };
   } catch (error) {
+    if (error instanceof NetworkConnectionError) throw error;
     console.error(`Unable to load TMDB keyword row for "${query}":`, error);
     return { items: [], error: "This row couldn't be loaded. Refresh to try again." };
   }
@@ -1300,6 +1372,14 @@ function watchItem(type, id, season, episode, metadata = {}) {
   }
 }
 
+function isKnownRoute(path) {
+  return ["/", "/movies", "/tv", "/genres", "/search"].includes(path)
+    || /^\/language\/[a-z]{2,3}$/i.test(path)
+    || /^\/genre\/\d+$/.test(path)
+    || /^\/watch\/(?:movie|tv)\/\d+$/.test(path)
+    || /^\/(?:movie|tv)\/\d+$/.test(path);
+}
+
 function navigate() {
   stopHeroAutoplay();
   document.querySelector("#main-nav").classList.remove("nav-open");
@@ -1309,6 +1389,16 @@ function navigate() {
   const [rawPath, rawQuery = ""] = window.location.hash.slice(1).split("?");
   const path = rawPath || "/";
   const query = new URLSearchParams(rawQuery);
+  if (!isKnownRoute(path)) {
+    renderNotFound();
+    dismissSplashScreen();
+    return;
+  }
+  if (!navigator.onLine) {
+    renderNetworkError();
+    dismissSplashScreen();
+    return;
+  }
   if (path === "/" || path === "") renderHome();
   else if (path === "/movies") renderCollection("movie");
   else if (path === "/tv") renderCollection("tv");
@@ -1325,7 +1415,7 @@ function navigate() {
   } else if (path.startsWith("/movie/") || path.startsWith("/tv/")) {
     const [type, id] = path.slice(1).split("/");
     renderDetails(type, id);
-  } else renderHome();
+  } else renderNotFound();
   dismissSplashScreen();
 }
 
@@ -1355,6 +1445,10 @@ document.addEventListener("click", async (event) => {
     if (heroTimer) window.clearTimeout(heroTimer);
     heroTimer = 0;
     showHeroSlide(Number(target.dataset.hero));
+    return;
+  }
+  if (action === "retry-network") {
+    navigate();
     return;
   }
   if (action === "hero-prev") navigateHero(-1);
@@ -1523,6 +1617,13 @@ applyWebsitePreferences();
 syncThemeToggle();
 themeToggle.addEventListener("click", toggleTheme);
 window.addEventListener("hashchange", navigate);
+window.addEventListener("offline", () => {
+  const path = window.location.hash.slice(1).split("?")[0] || "/";
+  if (isKnownRoute(path)) renderNetworkError();
+});
+window.addEventListener("online", () => {
+  if (page.querySelector(".network-error")) navigate();
+});
 navigate();
 initializePwa();
 
