@@ -17,6 +17,7 @@ Create a free TMDB account and request an API key from [TMDB API settings](https
 - Live trending, popular movie, popular TV and genre data from TMDB
 - Dedicated Genres catalog with cinematic artwork and movie/TV results filters, sorting and Load More
 - Search across movies and TV, detailed pages, ratings, genres, cast and trailers
+- Rich movie and TV detail pages with certifications, scores, credits, cast profiles, reviews, and image galleries; dedicated TV season and episode detail pages with episode navigation and playback
 - TV season and episode selection
 - Random popular-movie suggestions from TMDB
 - Personalized homepage shelves with TMDB-backed discovery, refresh-shuffled ordering and persistent pinned sections

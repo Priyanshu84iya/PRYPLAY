@@ -33,6 +33,8 @@ let toastTimer;
 let deferredInstallPrompt = null;
 let homeShuffleOrder = null;
 let activeHomeRows = [];
+const titleDetailsCache = new Map();
+const seasonDetailsCache = new Map();
 const defaultPreferences = { theme: "dark", heroAutoplay: true, language: "en-US", contentType: "all" };
 
 const icon = (name) => {
@@ -114,6 +116,35 @@ async function api(path, params = {}, options = {}) {
     throw new Error(detail || `TMDB request failed (${response.status}).`);
   }
   return response.json();
+}
+
+function currentLanguageCacheKey() {
+  return readWebsitePreferences().language || "en-US";
+}
+
+function fetchTitleDetails(type, id) {
+  const key = `${currentLanguageCacheKey()}:${type}:${id}`;
+  if (!titleDetailsCache.has(key)) {
+    const append = type === "movie"
+      ? "credits,videos,images,reviews,release_dates"
+      : "credits,videos,images,reviews,content_ratings";
+    const request = api(`/${type}/${id}`, { append_to_response: append, include_image_language: "en,null" })
+      .catch((error) => { titleDetailsCache.delete(key); throw error; });
+    titleDetailsCache.set(key, request);
+  }
+  return titleDetailsCache.get(key);
+}
+
+function fetchSeasonDetails(showId, seasonNumber) {
+  const key = `${currentLanguageCacheKey()}:tv:${showId}:season:${seasonNumber}`;
+  if (!seasonDetailsCache.has(key)) {
+    const request = api(`/tv/${showId}/season/${seasonNumber}`, {
+      append_to_response: "credits,images",
+      include_image_language: "en,null"
+    }).catch((error) => { seasonDetailsCache.delete(key); throw error; });
+    seasonDetailsCache.set(key, request);
+  }
+  return seasonDetailsCache.get(key);
 }
 
 function setLoading(label = "Finding something good...") {
@@ -1104,24 +1135,274 @@ function updateLoadMore(data, pageNumber, attributes) {
   }
 }
 
+function movieLanguageName(languageCode) {
+  if (!languageCode) return "Not listed";
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(languageCode) || languageCode.toUpperCase();
+  } catch {
+    return languageCode.toUpperCase();
+  }
+}
+
+function detailMetadataCard(label, value, note = "") {
+  if (!value) return "";
+  return `<article class="movie-metadata-card"><span class="movie-metadata-label">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>${note ? `<span class="movie-metadata-note">${escapeHtml(note)}</span>` : ""}</article>`;
+}
+
+function statusLabel(status) {
+  const labels = {
+    "Returning Series": "Ongoing",
+    "In Production": "In production",
+    Planned: "Upcoming",
+    "Post Production": "Post-production"
+  };
+  return labels[status] || status || "";
+}
+
+function personLinkMarkup(person, label = person.name) {
+  const name = escapeHtml(label);
+  return person.id
+    ? `<a class="detail-person-link" href="https://www.themoviedb.org/person/${encodeURIComponent(person.id)}" target="_blank" rel="noopener noreferrer">${name}</a>`
+    : name;
+}
+
+function crewGroupMarkup(label, people) {
+  const uniquePeople = [...new Map(people.filter((person) => person?.name).map((person) => [person.id || person.name, person])).values()];
+  if (!uniquePeople.length) return "";
+  return `<div class="detail-crew-group"><h3>${escapeHtml(label)}</h3><p>${uniquePeople.map((person) => personLinkMarkup(person)).join(", ")}</p></div>`;
+}
+
+function certificationFor(item, type) {
+  const entries = type === "movie"
+    ? (item.release_dates?.results || []).flatMap((country) =>
+      (country.release_dates || []).filter((release) => release.certification)
+        .map((release) => ({ rating: release.certification, country: country.iso_3166_1 }))
+    )
+    : (item.content_ratings?.results || []).filter((entry) => entry.rating)
+      .map((entry) => ({ rating: entry.rating, country: entry.iso_3166_1 }));
+  return entries.find((entry) => entry.country === "US") || entries[0] || null;
+}
+
+function detailImages(item) {
+  const images = [];
+  const add = (path, label) => {
+    if (path && !images.some((image) => image.path === path)) images.push({ path, label });
+  };
+  add(item.poster_path, "Poster");
+  add(item.backdrop_path, "Backdrop");
+  for (const image of (item.images?.posters || []).slice(0, 4)) add(image.file_path, "Poster");
+  for (const image of (item.images?.backdrops || []).slice(0, 8)) add(image.file_path, "Still");
+  for (const image of (item.images?.logos || []).slice(0, 2)) add(image.file_path, "Artwork");
+  return images.slice(0, 12);
+}
+
+function detailGalleryMarkup(item, title) {
+  const images = detailImages(item);
+  if (!images.length) return "";
+  return `<section class="movie-extra-section" aria-labelledby="detail-gallery-heading">
+    <div class="movie-extra-heading"><span class="eyebrow">VISUAL ARCHIVE</span><h2 id="detail-gallery-heading">Images &amp; media</h2></div>
+    <div class="detail-gallery">${images.map((image, index) => `<button class="detail-gallery-item" type="button" data-action="image-preview" data-image-path="${escapeHtml(image.path)}" data-image-kind="${escapeHtml(image.label)}" data-caption="${escapeHtml(`${title} ${image.label.toLowerCase()} ${index + 1}`)}" aria-label="Preview ${escapeHtml(image.label.toLowerCase())} ${index + 1} for ${escapeHtml(title)}">
+      <img src="${escapeHtml(imageUrl(image.path, "w500"))}" alt="${escapeHtml(`${title} ${image.label.toLowerCase()} ${index + 1}`)}" loading="lazy" decoding="async">
+      <span>${escapeHtml(image.label)}</span>
+    </button>`).join("")}</div>
+  </section>`;
+}
+
+function richDetailsMarkup(item, type) {
+  const credits = item.credits || {};
+  const cast = (credits.cast || []).slice(0, 10);
+  const crew = credits.crew || [];
+  const certification = certificationFor(item, type);
+  const title = titleOf(item);
+  const rating = Number(item.vote_average);
+  const votes = Number(item.vote_count);
+  const languages = [...new Set((item.spoken_languages || []).map((language) => language.english_name || language.name).filter(Boolean))];
+  const castHeading = item.genres?.some((genre) => genre.name?.toLowerCase() === "animation")
+    ? "Voice cast & characters"
+    : "Top-billed cast";
+  const metadata = [
+    Number.isFinite(rating) && rating > 0 ? detailMetadataCard("Overall score", `${rating.toFixed(1)} / 10`, Number.isFinite(votes) && votes > 0 ? `${votes.toLocaleString()} votes` : "") : "",
+    certification ? detailMetadataCard(type === "movie" ? "Age certification" : "Content rating", certification.rating, `${certification.country} classification`) : "",
+    item.original_language ? detailMetadataCard("Original language", movieLanguageName(item.original_language)) : "",
+    languages.length ? detailMetadataCard("Available languages", languages.join(", ")) : "",
+    type === "movie"
+      ? detailMetadataCard("Release date", item.release_date ? new Date(`${item.release_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "")
+      : detailMetadataCard("First air date", item.first_air_date ? new Date(`${item.first_air_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : ""),
+    type === "movie"
+      ? (Number(item.runtime) > 0 ? detailMetadataCard("Runtime", `${item.runtime} min`) : "")
+      : (item.episode_run_time?.length ? detailMetadataCard("Episode duration", `${item.episode_run_time.join("–")} min`) : ""),
+    type === "tv" && item.last_air_date ? detailMetadataCard("Last air date", new Date(`${item.last_air_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })) : "",
+    type === "tv" && Number(item.number_of_seasons) > 0 ? detailMetadataCard("Seasons", String(item.number_of_seasons)) : "",
+    type === "tv" && Number(item.number_of_episodes) > 0 ? detailMetadataCard("Episodes", item.number_of_episodes.toLocaleString()) : "",
+    detailMetadataCard("Status", statusLabel(item.status)),
+    item.production_companies?.length ? detailMetadataCard("Production companies", item.production_companies.map((company) => company.name).filter(Boolean).join(", ")) : "",
+    type === "tv" && item.networks?.length ? detailMetadataCard("Networks", item.networks.map((network) => network.name).filter(Boolean).join(", ")) : ""
+  ].filter(Boolean).join("");
+  const crewMarkup = type === "movie"
+    ? [
+      crewGroupMarkup("Director", crew.filter((person) => person.job === "Director")),
+      crewGroupMarkup("Writers & screenplay", crew.filter((person) => ["Writer", "Screenplay", "Story"].includes(person.job))),
+      crewGroupMarkup("Producers", crew.filter((person) => ["Producer", "Executive Producer"].includes(person.job))),
+      crewGroupMarkup("Other crew", crew.filter((person) => ["Director of Photography", "Editor", "Original Music Composer"].includes(person.job)))
+    ].join("")
+    : [
+      crewGroupMarkup("Creators", item.created_by || []),
+      crewGroupMarkup("Directors", crew.filter((person) => person.job === "Director")),
+      crewGroupMarkup("Writers", crew.filter((person) => ["Writer", "Screenplay", "Story"].includes(person.job))),
+      crewGroupMarkup("Producers", crew.filter((person) => ["Producer", "Executive Producer"].includes(person.job))),
+      crewGroupMarkup("Other crew", crew.filter((person) => ["Director of Photography", "Editor", "Original Music Composer"].includes(person.job)))
+    ].join("");
+  const reviews = item.reviews?.results || [];
+
+  return `<section class="movie-extras rich-detail-content" aria-label="${escapeHtml(title)} details">
+    ${metadata ? `<div class="movie-metadata-grid">${metadata}</div>` : ""}
+    ${cast.length ? `<section class="movie-extra-section" aria-labelledby="detail-cast-heading">
+      <div class="movie-extra-heading"><span class="eyebrow">THE PEOPLE</span><h2 id="detail-cast-heading">${castHeading}</h2></div>
+      <div class="movie-cast-grid">${cast.map((person) => `<article class="movie-cast-card">
+        ${person.profile_path ? `<img src="${escapeHtml(imageUrl(person.profile_path, "w185"))}" alt="${escapeHtml(`${person.name} profile`)}" loading="lazy" decoding="async">` : ""}
+        <div><strong>${personLinkMarkup(person)}</strong>${person.character ? `<span>${escapeHtml(person.character)}</span>` : ""}</div>
+      </article>`).join("")}</div>
+    </section>` : ""}
+    ${crewMarkup ? `<section class="movie-extra-section" aria-labelledby="detail-crew-heading">
+      <div class="movie-extra-heading"><span class="eyebrow">BEHIND THE SCENES</span><h2 id="detail-crew-heading">Cast &amp; crew</h2></div><div class="detail-crew-grid">${crewMarkup}</div>
+    </section>` : ""}
+    ${detailGalleryMarkup(item, title)}
+    ${item.reviews ? `<section class="movie-extra-section" aria-labelledby="detail-reviews-heading">
+      <div class="movie-extra-heading"><span class="eyebrow">AUDIENCE NOTES</span><h2 id="detail-reviews-heading">Reviews</h2></div>
+      ${reviews.length ? `<div class="movie-reviews-grid">${reviews.slice(0, 3).map((review) => {
+        const content = review.content || "";
+        const excerpt = content.length > 700 ? `${content.slice(0, 700).trimEnd()}…` : content;
+        const reviewRating = review.author_details?.rating;
+        const date = review.created_at ? new Date(review.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+        return `<article class="movie-review-card">
+          <div class="movie-review-byline"><strong>${escapeHtml(review.author || "TMDB member")}</strong>${reviewRating != null ? `<span>${Number(reviewRating).toFixed(1)} / 10</span>` : ""}</div>
+          ${date ? `<time datetime="${escapeHtml(review.created_at)}">${escapeHtml(date)}</time>` : ""}
+          ${excerpt ? `<p>${escapeHtml(excerpt)}</p>` : ""}
+        </article>`;
+      }).join("")}</div>` : '<p class="movie-extra-message">No reviews are available yet.</p>'}
+    </section>` : ""}
+  </section>`;
+}
+
 async function renderDetails(type, id) {
   setActiveNav("");
   setLoading("Gathering the details...");
   try {
-    const [item, videos, credits] = await Promise.all([
-      api(`/${type}/${id}`), api(`/${type}/${id}/videos`), api(`/${type}/${id}/credits`)
-    ]);
+    const item = await fetchTitleDetails(type, id);
+    const videos = item.videos || {};
+    const credits = item.credits || {};
     const trailer = (videos.results || []).find((video) => video.site === "YouTube" && (video.type === "Trailer" || video.type === "Teaser"));
     const backdrop = imageUrl(item.backdrop_path, "w1280");
     const genres = (item.genres || []).map((genre) => `<span class="genre-chip">${escapeHtml(genre.name)}</span>`).join("");
     const cast = (credits.cast || []).slice(0, 5).map((person) => person.name).join(" · ");
     let seasons = "";
     if (type === "tv") {
-      seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${(item.seasons || []).filter((season) => season.season_number > 0).map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Play episode</button></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
+      const availableSeasons = (item.seasons || []).filter((season) => season.season_number > 0);
+      const initialSeason = availableSeasons[0]?.season_number || 1;
+      seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${availableSeasons.map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><a class="button button-outline season-detail-link" id="season-details-link" href="#/tv/${item.id}/season/${initialSeason}">Season details</a><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Play episode</button></div><div class="season-detail-summary" id="season-detail-summary"></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
     }
-    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img ${responsiveImageAttrs(item.poster_path, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(titleOf(item))} poster" loading="eager" decoding="async">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section><div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img ${responsiveImageAttrs(item.poster_path, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(titleOf(item))} poster" loading="eager" decoding="async">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section>${richDetailsMarkup(item, type)}<div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
     loadGenreRecommendations(type, id, item.genres || []);
     if (type === "tv") await loadEpisodes(id, Number(document.querySelector("#season-select")?.value || 1));
+  } catch (error) { setError(error); }
+}
+
+async function renderSeasonDetails(showId, seasonNumber) {
+  setActiveNav("");
+  setLoading("Gathering season details...");
+  try {
+    const [show, season] = await Promise.all([
+      fetchTitleDetails("tv", showId),
+      fetchSeasonDetails(showId, seasonNumber)
+    ]);
+    const episodes = season.episodes || [];
+    const posterPath = season.poster_path || show.poster_path;
+    const showMetadata = {
+      title: titleOf(show),
+      poster: posterPath || "",
+      year: yearOf(show),
+      rating: Number(season.vote_average || show.vote_average || 0)
+    };
+    const seasonRating = Number(season.vote_average);
+    const showCertification = certificationFor(show, "tv");
+    const seasonMeta = [
+      detailMetadataCard("Season", season.name || `Season ${seasonNumber}`),
+      detailMetadataCard("Release date", season.air_date ? new Date(`${season.air_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : ""),
+      seasonRating > 0 ? detailMetadataCard("Overall score", `${seasonRating.toFixed(1)} / 10`, Number(season.vote_count) > 0 ? `${Number(season.vote_count).toLocaleString()} votes` : "") : "",
+      episodes.length ? detailMetadataCard("Episodes", String(episodes.length)) : "",
+      showCertification ? detailMetadataCard("Content rating", showCertification.rating, `${showCertification.country} classification`) : "",
+      show.networks?.length ? detailMetadataCard("Network", show.networks.map((network) => network.name).filter(Boolean).join(", ")) : ""
+    ].filter(Boolean).join("");
+    const cast = (season.credits?.cast || show.credits?.cast || []).slice(0, 10);
+    const crewMarkup = [
+      crewGroupMarkup("Directors", season.credits?.crew?.filter((person) => person.job === "Director") || []),
+      crewGroupMarkup("Writers", season.credits?.crew?.filter((person) => ["Writer", "Screenplay", "Story"].includes(person.job)) || []),
+      crewGroupMarkup("Producers", season.credits?.crew?.filter((person) => ["Producer", "Executive Producer"].includes(person.job)) || [])
+    ].join("");
+    const backdrop = imageUrl(season.poster_path || season.images?.posters?.[0]?.file_path || show.backdrop_path, "w1280");
+    const firstEpisode = episodes[0];
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${escapeHtml(backdrop)}')"></div><div class="detail-content">
+      <a class="back-link" href="#/tv/${showId}">${icon("back")} Back to ${escapeHtml(titleOf(show))}</a>
+      <div class="detail-layout"><div class="detail-poster">${posterPath ? `<img ${responsiveImageAttrs(posterPath, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(season.name || `Season ${seasonNumber}`)} poster" loading="eager" decoding="async">` : ""}</div>
+      <div class="detail-copy"><span class="eyebrow">SERIES <span class="kicker-divider">/</span> SEASON ${String(seasonNumber).padStart(2, "0")}</span>
+      <h1>${escapeHtml(`${titleOf(show)}: ${season.name || `Season ${seasonNumber}`}`)}</h1>
+      ${season.overview ? `<p class="overview">${escapeHtml(season.overview)}</p>` : ""}
+      <div class="detail-actions"><a class="button button-outline" href="#/tv/${showId}">Series details</a>${firstEpisode ? `<button class="button button-primary" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${firstEpisode.episode_number}" data-title="${escapeHtml(showMetadata.title)}" data-poster="${escapeHtml(showMetadata.poster)}" data-year="${escapeHtml(showMetadata.year)}" data-rating="${showMetadata.rating}">${icon("play")} Play season premiere</button>` : ""}</div>
+      </div></div>
+      ${seasonMeta ? `<div class="movie-metadata-grid season-metadata-grid">${seasonMeta}</div>` : ""}
+      ${cast.length ? `<section class="movie-extra-section"><div class="movie-extra-heading"><span class="eyebrow">THE PEOPLE</span><h2>Season cast</h2></div><div class="movie-cast-grid">${cast.map((person) => `<article class="movie-cast-card">${person.profile_path ? `<img src="${escapeHtml(imageUrl(person.profile_path, "w185"))}" alt="${escapeHtml(`${person.name} profile`)}" loading="lazy" decoding="async">` : ""}<div><strong>${personLinkMarkup(person)}</strong>${person.character ? `<span>${escapeHtml(person.character)}</span>` : ""}</div></article>`).join("")}</div></section>` : ""}
+      ${crewMarkup ? `<section class="movie-extra-section"><div class="movie-extra-heading"><span class="eyebrow">BEHIND THE SCENES</span><h2>Season credits</h2></div><div class="detail-crew-grid">${crewMarkup}</div></section>` : ""}
+      ${detailGalleryMarkup({ ...season, backdrop_path: season.poster_path, poster_path: season.poster_path }, `${titleOf(show)} ${season.name || `Season ${seasonNumber}`}`)}
+      <section class="movie-extra-section season-episodes"><div class="movie-extra-heading"><span class="eyebrow">CHAPTERS</span><h2>Episodes</h2></div>${episodes.length ? `<div class="episode-list">${episodes.map((episode) => episodeCardMarkup(episode, showId, seasonNumber, showMetadata)).join("")}</div>` : '<p class="movie-extra-message">No episodes are available for this season.</p>'}</section>
+    </div></section>`;
+  } catch (error) { setError(error); }
+}
+
+async function renderEpisodeDetails(showId, seasonNumber, episodeNumber) {
+  setActiveNav("");
+  setLoading("Gathering episode details...");
+  try {
+    const show = await fetchTitleDetails("tv", showId);
+    const episode = await api(`/tv/${showId}/season/${seasonNumber}/episode/${episodeNumber}`, {
+      append_to_response: "credits,images,videos",
+      include_image_language: "en,null"
+    });
+    const title = episode.name || `Episode ${episodeNumber}`;
+    const guestStars = (episode.guest_stars?.length ? episode.guest_stars : episode.credits?.guest_stars || episode.credits?.cast || []).slice(0, 10);
+    const episodeCrew = episode.credits?.crew || [];
+    const rating = Number(episode.vote_average);
+    const runtime = Number(episode.runtime);
+    const episodeCertification = certificationFor(show, "tv");
+    const metadata = [
+      detailMetadataCard("Season & episode", `Season ${seasonNumber} · Episode ${episodeNumber}`),
+      episode.air_date ? detailMetadataCard("Air date", new Date(`${episode.air_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })) : "",
+      runtime > 0 ? detailMetadataCard("Runtime", `${runtime} min`) : "",
+      rating > 0 ? detailMetadataCard("Overall score", `${rating.toFixed(1)} / 10`, Number(episode.vote_count) > 0 ? `${Number(episode.vote_count).toLocaleString()} votes` : "") : "",
+      show.original_language ? detailMetadataCard("Original language", movieLanguageName(show.original_language)) : "",
+      episodeCertification ? detailMetadataCard("Content rating", episodeCertification.rating) : "",
+      show.networks?.length ? detailMetadataCard("Network", show.networks.map((network) => network.name).filter(Boolean).join(", ")) : "",
+      show.genres?.length ? detailMetadataCard("Genres", show.genres.map((genre) => genre.name).join(", ")) : ""
+    ].filter(Boolean).join("");
+    const showMetadata = {
+      title: titleOf(show),
+      poster: show.poster_path || "",
+      year: yearOf(show),
+      rating: Number(show.vote_average || 0)
+    };
+    const videos = episode.videos?.results || [];
+    const trailer = videos.find((video) => video.site === "YouTube" && (video.type === "Trailer" || video.type === "Teaser"));
+    const stillPath = episode.still_path;
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${escapeHtml(imageUrl(stillPath, "w1280"))}')"></div><div class="detail-content">
+      <a class="back-link" href="#/tv/${showId}/season/${seasonNumber}">${icon("back")} Back to season</a>
+      <div class="detail-layout"><div class="detail-poster">${stillPath ? `<img ${responsiveImageAttrs(stillPath, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(`${title} still`)}" loading="eager" decoding="async">` : ""}</div>
+      <div class="detail-copy"><span class="eyebrow">${escapeHtml(titleOf(show))} <span class="kicker-divider">/</span> S${String(seasonNumber).padStart(2, "0")} · E${String(episodeNumber).padStart(2, "0")}</span>
+      <h1>${escapeHtml(title)}</h1>${episode.overview ? `<p class="overview">${escapeHtml(episode.overview)}</p>` : ""}
+      <div class="detail-actions"><button class="button button-primary" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${episodeNumber}" data-title="${escapeHtml(showMetadata.title)}" data-poster="${escapeHtml(showMetadata.poster)}" data-year="${escapeHtml(showMetadata.year)}" data-rating="${showMetadata.rating}">${icon("play")} Play episode</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div></div></div>
+      ${metadata ? `<div class="movie-metadata-grid season-metadata-grid">${metadata}</div>` : ""}
+      ${guestStars.length ? `<section class="movie-extra-section"><div class="movie-extra-heading"><span class="eyebrow">GUEST PERFORMANCES</span><h2>Cast</h2></div><div class="movie-cast-grid">${guestStars.map((person) => `<article class="movie-cast-card">${person.profile_path ? `<img src="${escapeHtml(imageUrl(person.profile_path, "w185"))}" alt="${escapeHtml(`${person.name} profile`)}" loading="lazy" decoding="async">` : ""}<div><strong>${personLinkMarkup(person)}</strong>${person.character ? `<span>${escapeHtml(person.character)}</span>` : ""}</div></article>`).join("")}</div></section>` : ""}
+      ${crewGroupMarkup("Episode crew", episodeCrew.filter((person) => ["Director", "Writer", "Screenplay", "Producer"].includes(person.job))) ? `<section class="movie-extra-section"><div class="movie-extra-heading"><span class="eyebrow">BEHIND THE SCENES</span><h2>Episode credits</h2></div><div class="detail-crew-grid">${["Director", "Writer", "Screenplay", "Producer"].map((job) => crewGroupMarkup(job, episodeCrew.filter((person) => person.job === job))).join("")}</div></section>` : ""}
+      ${detailGalleryMarkup({ ...episode, poster_path: stillPath }, title)}
+    </div></section>`;
   } catch (error) { setError(error); }
 }
 
@@ -1153,15 +1434,26 @@ async function loadEpisodes(showId, seasonNumber) {
   const select = document.querySelector("#episode-select");
   const episodeList = document.querySelector("#episode-list");
   const episodeCount = document.querySelector("#episode-count");
+  const seasonSummary = document.querySelector("#season-detail-summary");
+  const seasonDetailsLink = document.querySelector("#season-details-link");
   if (!select || !episodeList) return;
   const requestToken = ++episodeRequestToken;
   select.innerHTML = "<option>Loading episodes...</option>";
   episodeList.innerHTML = '<div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div>';
   if (episodeCount) episodeCount.textContent = "";
   try {
-    const season = await api(`/tv/${showId}/season/${seasonNumber}`);
+    const season = await fetchSeasonDetails(showId, seasonNumber);
     if (requestToken !== episodeRequestToken || !select.isConnected || Number(document.querySelector("#season-select")?.value) !== Number(seasonNumber)) return;
     const episodes = season.episodes || [];
+    if (seasonDetailsLink) seasonDetailsLink.href = `#/tv/${showId}/season/${seasonNumber}`;
+    if (seasonSummary) {
+      const score = Number(season.vote_average);
+      const poster = season.poster_path;
+      seasonSummary.innerHTML = `${poster ? `<button type="button" class="season-artwork" data-action="image-preview" data-image-path="${escapeHtml(poster)}" data-caption="${escapeHtml(season.name || `Season ${seasonNumber}`)}"><img src="${escapeHtml(imageUrl(poster, "w342"))}" alt="${escapeHtml(season.name || `Season ${seasonNumber}`)} artwork" loading="lazy" decoding="async"></button>` : ""}
+        <div class="season-summary-copy">${season.air_date ? `<span class="movie-metadata-note">Premiered ${escapeHtml(new Date(`${season.air_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}</span>` : ""}
+        ${score > 0 ? `<strong class="season-summary-score">${score.toFixed(1)} / 10${Number(season.vote_count) > 0 ? ` · ${Number(season.vote_count).toLocaleString()} votes` : ""}</strong>` : ""}
+        ${season.overview ? `<p>${escapeHtml(season.overview)}</p>` : ""}</div>`;
+    }
     select.innerHTML = episodes.map((episode) => `<option value="${episode.episode_number}">E${String(episode.episode_number).padStart(2, "0")} · ${escapeHtml(episode.name)}</option>`).join("") || "<option value='1'>Episode 1</option>";
     if (episodeCount) episodeCount.textContent = `${episodes.length} ${episodes.length === 1 ? "episode" : "episodes"}`;
     const showMetadata = {
@@ -1184,13 +1476,17 @@ function episodeCardMarkup(episode, showId, seasonNumber, showMetadata) {
   const episodeNumber = Number(episode.episode_number);
   const thumbnail = episode.still_path;
   const runtime = Number(episode.runtime);
-  const duration = runtime > 0 ? `${runtime} min` : "Episode";
-  const summary = episode.overview?.trim() || "Episode details are not available.";
+  const duration = runtime > 0 ? `${runtime} min` : "";
+  const summary = episode.overview?.trim() || "";
   const number = String(episodeNumber).padStart(2, "0");
-  return `<button class="episode-card" type="button" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${episodeNumber}" data-title="${escapeHtml(showMetadata.title)}" data-poster="${escapeHtml(showMetadata.poster)}" data-year="${escapeHtml(showMetadata.year)}" data-rating="${Number(showMetadata.rating || 0)}" aria-label="Play episode ${number}: ${escapeHtml(episode.name || `Episode ${episodeNumber}`)}">
+  const guestStars = (episode.guest_stars || []).slice(0, 3);
+  const airDate = episode.air_date ? new Date(`${episode.air_date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+  const rating = Number(episode.vote_average);
+  const metadata = [airDate, duration, rating > 0 ? `${rating.toFixed(1)} / 10` : ""].filter(Boolean).join(" · ");
+  return `<div class="episode-entry"><button class="episode-card" type="button" data-action="play-episode-card" data-type="tv" data-id="${showId}" data-season="${seasonNumber}" data-episode="${episodeNumber}" data-title="${escapeHtml(showMetadata.title)}" data-poster="${escapeHtml(showMetadata.poster)}" data-year="${escapeHtml(showMetadata.year)}" data-rating="${Number(showMetadata.rating || 0)}" aria-label="Play episode ${number}: ${escapeHtml(episode.name || `Episode ${episodeNumber}`)}">
     <span class="episode-thumbnail">${thumbnail ? `<img ${responsiveImageAttrs(thumbnail, "(max-width: 480px) 36vw, 27vw", ["w185", "w342", "w500"])} alt="" loading="lazy" decoding="async">` : '<span class="episode-thumbnail-fallback">PRY<span>PLAY</span></span>'}<span class="episode-play-overlay">${icon("play")}</span><span class="episode-number">E${number}</span></span>
-    <span class="episode-card-copy"><span class="episode-card-topline"><span>EPISODE ${number}</span><span class="episode-duration">${escapeHtml(duration)}</span></span><span class="episode-card-title">${escapeHtml(episode.name || `Episode ${episodeNumber}`)}</span><span class="episode-card-description">${escapeHtml(summary)}</span></span>
-  </button>`;
+    <span class="episode-card-copy"><span class="episode-card-topline"><span>EPISODE ${number}</span><span class="episode-duration">${escapeHtml(duration)}</span></span><span class="episode-card-title">${escapeHtml(episode.name || `Episode ${episodeNumber}`)}</span>${summary ? `<span class="episode-card-description">${escapeHtml(summary)}</span>` : ""}</span>
+  </button><div class="episode-entry-meta">${metadata ? `<span>${escapeHtml(metadata)}</span>` : ""}${guestStars.length ? `<span>Guest stars: ${guestStars.map((person) => personLinkMarkup(person)).join(", ")}</span>` : ""}<a href="#/tv/${showId}/season/${seasonNumber}/episode/${episodeNumber}">Episode details <span aria-hidden="true">→</span></a></div></div>`;
 }
 
 function watchEmbedUrl(type, id, season = "1", episode = "1") {
@@ -1236,7 +1532,7 @@ async function renderWatchEpisodeControls(show, showId, requestedSeason, request
     || seasons[0];
   const seasonNumber = selectedSeason.season_number;
   try {
-    const season = await api(`/tv/${showId}/season/${seasonNumber}`);
+    const season = await fetchSeasonDetails(showId, seasonNumber);
     if (!controls.isConnected) return;
     const episodes = season.episodes || [];
     const hasSeasonChoices = seasons.length > 1;
@@ -1291,7 +1587,7 @@ async function loadWatchEpisodes(showId, seasonNumber, preferredEpisode = "1") {
   episodeSelect.innerHTML = "<option>Loading episodes...</option>";
   if (status) status.textContent = "";
   try {
-    const season = await api(`/tv/${showId}/season/${seasonNumber}`);
+    const season = await fetchSeasonDetails(showId, seasonNumber);
     if (requestToken !== watchEpisodeRequestToken || !episodeSelect.isConnected) return;
     const episodes = season.episodes || [];
     if (!episodes.length) {
@@ -1340,6 +1636,11 @@ function openTrailer(key) {
   modalRoot.innerHTML = `<div class="modal-backdrop" data-dismiss-modal><section class="modal trailer-modal" role="dialog" aria-modal="true" aria-label="Movie trailer"><button class="modal-close" data-dismiss-modal aria-label="Close">${icon("close")}</button><div class="trailer-frame"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1" title="Trailer" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div></section></div>`;
 }
 
+function openImagePreview(path, caption) {
+  if (!path) return;
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-dismiss-modal><section class="image-preview-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(caption || "Image preview")}"><button class="modal-close" data-dismiss-modal aria-label="Close image preview">${icon("close")}</button><img src="${escapeHtml(imageUrl(path, "original"))}" alt="${escapeHtml(caption || "Image preview")}"><p>${escapeHtml(caption || "")}</p></section></div>`;
+}
+
 function openSettings() {
   modalRoot.innerHTML = `<div class="modal-backdrop" data-dismiss-modal><section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button class="modal-close" data-dismiss-modal aria-label="Close">${icon("close")}</button><span class="eyebrow">PERSONALIZE YOUR EXPERIENCE</span><h2 id="settings-title">Connect to TMDB</h2><p>PRYPLAY uses your TMDB API key to bring in live movie and TV data. Get a free key from your <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">TMDB account settings</a>.</p><form id="api-key-form"><label for="api-key-input">TMDB API key (v3 auth)</label><input id="api-key-input" type="password" placeholder="Paste your API key" autocomplete="off" value="${escapeHtml(apiKey)}" required><div class="settings-actions"><button type="button" class="button button-outline" data-dismiss-modal>Cancel</button><button type="submit" class="button button-primary">Save key</button></div></form><small>Your key is stored only in this browser's local storage.</small></section></div>`;
   document.querySelector("#api-key-input")?.focus();
@@ -1377,6 +1678,8 @@ function isKnownRoute(path) {
     || /^\/language\/[a-z]{2,3}$/i.test(path)
     || /^\/genre\/\d+$/.test(path)
     || /^\/watch\/(?:movie|tv)\/\d+$/.test(path)
+    || /^\/tv\/\d+\/season\/\d+$/.test(path)
+    || /^\/tv\/\d+\/season\/\d+\/episode\/\d+$/.test(path)
     || /^\/(?:movie|tv)\/\d+$/.test(path);
 }
 
@@ -1412,6 +1715,12 @@ function navigate() {
   else if (path.startsWith("/watch/")) {
     const [, , type, id] = path.split("/");
     renderWatch(type, id, query.get("season"), query.get("episode"));
+  } else if (path.startsWith("/tv/") && path.split("/").length === 7) {
+    const [, , showId, , seasonNumber, , episodeNumber] = path.split("/");
+    renderEpisodeDetails(showId, seasonNumber, episodeNumber);
+  } else if (path.startsWith("/tv/") && path.split("/").length === 5) {
+    const [, , showId, , seasonNumber] = path.split("/");
+    renderSeasonDetails(showId, seasonNumber);
   } else if (path.startsWith("/movie/") || path.startsWith("/tv/")) {
     const [type, id] = path.slice(1).split("/");
     renderDetails(type, id);
@@ -1455,6 +1764,7 @@ document.addEventListener("click", async (event) => {
   if (action === "hero-next") navigateHero(1);
   if (action === "suggest-movie") suggestMovie();
   if (action === "details") window.location.hash = `#/${type}/${id}`;
+  if (action === "image-preview") openImagePreview(target.dataset.imagePath, target.dataset.caption);
   if (action === "play") watchItem(type, id, target.dataset.season, target.dataset.episode, {
     title: target.dataset.title,
     poster: target.dataset.poster,
@@ -1465,8 +1775,8 @@ document.addEventListener("click", async (event) => {
   if (action === "trailer") openTrailer(target.dataset.key);
   if (action === "retry") navigate();
   if (action === "watch-episode") {
-    const season = document.querySelector("#season-select")?.value || "1";
-    const episode = document.querySelector("#episode-select")?.value || "1";
+    const season = target.dataset.season || document.querySelector("#season-select")?.value || "1";
+    const episode = target.dataset.episode || document.querySelector("#episode-select")?.value || "1";
     watchItem("tv", id, season, episode, {
       title: target.dataset.title,
       poster: target.dataset.poster,
@@ -1521,6 +1831,8 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("change", (event) => {
   if (event.target.id === "season-select") {
+    const seasonDetailsLink = document.querySelector("#season-details-link");
+    if (seasonDetailsLink) seasonDetailsLink.href = `#/tv/${document.querySelector("#episode-select")?.dataset.showId}/season/${event.target.value}`;
     loadEpisodes(document.querySelector("#episode-select").dataset.showId, Number(event.target.value));
   }
   if (event.target.id === "watch-season-select") {
