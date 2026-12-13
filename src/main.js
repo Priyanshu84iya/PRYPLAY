@@ -5,6 +5,7 @@ const PLAYBACK_HISTORY_KEY = "pryplay.playback-history";
 const PINNED_HOME_SECTIONS_KEY = "pryplay.pinned-home-sections";
 const WEBSITE_PREFERENCES_KEY = "pryplay.website-preferences";
 const WATCHLIST_KEY = "pryplay.watchlist";
+const FAVORITES_KEY = "pryplay.favorites";
 const ENV_API_KEY = import.meta.env.VITE_TMDB_API_KEY?.trim() || "";
 const page = document.querySelector("#page-content");
 const modalRoot = document.querySelector("#modal-root");
@@ -75,6 +76,22 @@ function titleOf(item) {
 function yearOf(item) {
   const date = item.release_date || item.first_air_date;
   return date ? date.slice(0, 4) : "";
+}
+
+function isComingSoon(item, mediaType = item.media_type || "movie") {
+  if (mediaType === "tv") return false;
+  const releaseDate = item.release_date;
+  if (releaseDate) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const releaseTime = new Date(`${releaseDate}T00:00:00`).getTime();
+    if (Number.isFinite(releaseTime)) return releaseTime > today.getTime();
+  }
+  return ["In Production", "Post Production", "Planned", "Rumored"].includes(item.status);
+}
+
+function comingSoonMarkup(item, mediaType = item.media_type || "movie") {
+  return isComingSoon(item, mediaType) ? '<span class="coming-soon-badge">Coming Soon</span>' : "";
 }
 
 function typeOf(item, fallback = "movie") {
@@ -248,6 +265,7 @@ function cardMarkup(item, mediaType, playback = null) {
     <button class="card-poster" data-action="${posterAction}" data-type="${mediaType}" data-id="${item.id}"${playData} aria-label="${playback ? "Continue watching" : "View details for"} ${escapeHtml(title)}">
       ${poster ? `<img ${responsiveImageAttrs(poster, posterSizes)} alt="" loading="lazy" decoding="async">` : '<span class="poster-placeholder">PRY<span>PLAY</span></span>'}
       <span class="poster-shade"></span>
+      ${comingSoonMarkup(item, mediaType)}
       <span class="card-play">${icon("play")}${playback ? '<span class="continue-badge">CONTINUE</span>' : ""}</span>
       <span class="rating-badge">${icon("star")} ${rating}</span>
     </button>
@@ -304,6 +322,7 @@ function topTenMarkup(title, items, type, link) {
       <button class="top-ten-poster" data-action="details" data-type="${mediaType}" data-id="${item.id}" aria-label="View number ${index + 1}: ${escapeHtml(titleOf(item))}">
         <img ${responsiveImageAttrs(item.poster_path, "(max-width: 420px) 51vw, (max-width: 760px) 43vw, 20vw")} alt="${escapeHtml(titleOf(item))} poster" loading="lazy" decoding="async">
         ${isRecentlyAdded ? '<span class="recently-added-badge">Recently Added</span>' : ""}
+        ${comingSoonMarkup(item, mediaType)}
         <span class="top-ten-poster-shade"></span>
         <span class="top-ten-card-play">${icon("play")}</span>
       </button>
@@ -555,6 +574,16 @@ function readWatchlist() {
   }
 }
 
+function readFavorites() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
+    return Array.isArray(stored) ? stored.filter((item) => item?.id && ["movie", "tv"].includes(item.type)) : [];
+  } catch (error) {
+    console.error("Unable to read local favorites:", error);
+    return [];
+  }
+}
+
 function applyWebsitePreferences(preferences = readWebsitePreferences()) {
   document.body.dataset.theme = preferences.theme;
   document.documentElement.dataset.theme = preferences.theme;
@@ -586,6 +615,32 @@ function isWatchlisted(type, id) {
   return readWatchlist().some((item) => item.type === type && String(item.id) === String(id));
 }
 
+function isFavorited(type, id) {
+  return readFavorites().some((item) => item.type === type && String(item.id) === String(id));
+}
+
+function toggleFavorite(item) {
+  const favorites = readFavorites();
+  const existingIndex = favorites.findIndex((entry) => entry.type === item.type && String(entry.id) === String(item.id));
+  if (existingIndex >= 0) {
+    favorites.splice(existingIndex, 1);
+    showToast("Removed from Favorites.");
+  } else {
+    favorites.unshift({
+      id: String(item.id),
+      type: item.type,
+      title: item.title || "Untitled",
+      poster_path: item.poster_path || "",
+      release_date: item.release_date || "",
+      vote_average: Number(item.vote_average || 0),
+      addedAt: Date.now()
+    });
+    showToast("Added to Favorites.");
+  }
+  localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+  return existingIndex < 0;
+}
+
 function toggleWatchlist(item) {
   const watchlist = readWatchlist();
   const existingIndex = watchlist.findIndex((entry) => entry.type === item.type && String(entry.id) === String(item.id));
@@ -606,6 +661,58 @@ function toggleWatchlist(item) {
   }
   localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist));
   return existingIndex < 0;
+}
+
+function renderLocalLibrary(view) {
+  setActiveNav("");
+  const entries = view === "favorites"
+    ? readFavorites()
+    : view === "watchlist"
+      ? readWatchlist()
+      : readPlaybackHistory();
+  const title = view === "favorites"
+    ? "Favorites"
+    : view === "watchlist"
+      ? "Watch Later"
+      : "History";
+  const eyebrow = view === "favorites"
+    ? "YOUR PERSONAL PICKS"
+    : view === "watchlist"
+      ? "SAVED FOR LATER"
+      : "RECENTLY STARTED";
+
+  if (!entries.length) {
+    const message = view === "favorites"
+      ? "Add titles to Favorites from their detail pages."
+      : view === "watchlist"
+        ? "Save movies and shows to Watch Later from their detail pages."
+        : "Titles you start watching will be saved here on this device.";
+    page.innerHTML = `<section class="listing-page local-library-page"><div class="listing-heading"><span class="eyebrow">${eyebrow}</span><h1>${title}<span class="heading-period">.</span></h1><p>Your personal collection, stored locally.</p></div><div class="empty-state"><span>✦</span><h2>Nothing here just yet</h2><p>${message}</p><a class="button button-outline" href="#/">Explore PRYPLAY</a></div></section>`;
+    return;
+  }
+
+  const cards = entries.map((entry) => {
+    const item = {
+      id: entry.id,
+      media_type: entry.type,
+      title: entry.title,
+      poster_path: entry.poster_path,
+      release_date: entry.release_date || "",
+      vote_average: entry.vote_average || 0
+    };
+    const removalAction = view === "favorites"
+      ? "remove-favorite"
+      : view === "watchlist"
+        ? "remove-watchlist"
+        : "";
+    const removalLabel = view === "favorites"
+      ? "Remove from Favorites"
+      : "Remove from Watch Later";
+    return `<div class="library-card">${cardMarkup(item, entry.type, view === "history" ? entry : null)}${removalAction
+      ? `<button class="library-remove" data-action="${removalAction}" data-type="${entry.type}" data-id="${escapeHtml(entry.id)}">${removalLabel}</button>`
+      : `<p class="library-watched-date">Last started ${entry.lastWatched ? new Date(entry.lastWatched).toLocaleDateString() : "Recently"}</p>`}</div>`;
+  }).join("");
+  page.innerHTML = `<section class="listing-page local-library-page"><div class="listing-heading"><span class="eyebrow">${eyebrow}</span><h1>${title}<span class="heading-period">.</span></h1><p>Your personal collection, stored locally.</p></div><div class="listing-grid">${cards}</div></section>`;
 }
 
 function readPinnedHomeSections() {
@@ -823,7 +930,7 @@ async function suggestMovie() {
     const choices = (data.results || []).filter((item) => item.poster_path && item.vote_average >= 6);
     if (!choices.length) throw new Error("No movie suggestions are available right now. Try again.");
     const movie = choices[Math.floor(Math.random() * choices.length)];
-    result.innerHTML = `<article class="suggestion-card"><img ${responsiveImageAttrs(movie.poster_path, "(max-width: 760px) 73px, 89px", ["w92", "w185", "w342"])} alt="" loading="lazy" decoding="async"><div class="suggestion-copy"><span class="eyebrow">TONIGHT'S PICK</span><h3>${escapeHtml(titleOf(movie))}</h3><p>${escapeHtml(yearOf(movie))} <span>·</span> <span class="rating">${icon("star")} ${Number(movie.vote_average || 0).toFixed(1)}</span></p><p class="suggestion-overview">${escapeHtml(movie.overview || "A popular pick from TMDB.")}</p><div class="suggestion-actions"><button class="button button-primary" data-action="play" data-type="movie" data-id="${movie.id}" data-title="${escapeHtml(titleOf(movie))}" data-poster="${escapeHtml(movie.poster_path || "")}" data-year="${escapeHtml(yearOf(movie))}" data-rating="${Number(movie.vote_average || 0)}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="movie" data-id="${movie.id}">More info</button></div></div><button class="suggestion-again" data-action="suggest-movie" aria-label="Suggest another movie">↻</button></article>`;
+    result.innerHTML = `<article class="suggestion-card"><img ${responsiveImageAttrs(movie.poster_path, "(max-width: 760px) 73px, 89px", ["w92", "w185", "w342"])} alt="" loading="lazy" decoding="async">${comingSoonMarkup(movie, "movie")}<div class="suggestion-copy"><span class="eyebrow">TONIGHT'S PICK</span><h3>${escapeHtml(titleOf(movie))}</h3><p>${escapeHtml(yearOf(movie))} <span>·</span> <span class="rating">${icon("star")} ${Number(movie.vote_average || 0).toFixed(1)}</span></p><p class="suggestion-overview">${escapeHtml(movie.overview || "A popular pick from TMDB.")}</p><div class="suggestion-actions"><button class="button button-primary" data-action="play" data-type="movie" data-id="${movie.id}" data-title="${escapeHtml(titleOf(movie))}" data-poster="${escapeHtml(movie.poster_path || "")}" data-year="${escapeHtml(yearOf(movie))}" data-rating="${Number(movie.vote_average || 0)}">${icon("play")} Watch now</button><button class="button button-glass" data-action="details" data-type="movie" data-id="${movie.id}">More info</button></div></div><button class="suggestion-again" data-action="suggest-movie" aria-label="Suggest another movie">↻</button></article>`;
   } catch (error) {
     result.innerHTML = `<p class="suggestion-error">${escapeHtml(error.message || "Couldn't find a suggestion. Please try again.")}</p>`;
   }
@@ -834,6 +941,7 @@ function heroMarkup(item) {
   return `<section class="hero" aria-roledescription="carousel" aria-label="Featured titles">
     <img class="hero-backdrop is-active" ${responsiveImageAttrs(item.backdrop_path, "100vw", ["w780", "w1280"])} alt="" fetchpriority="high" loading="eager" decoding="async">
     <img class="hero-backdrop" alt="" aria-hidden="true">
+    ${comingSoonMarkup(item, typeOf(item))}
     <div class="hero-vignette"></div>
     ${heroContentMarkup(item)}
     ${heroControlsMarkup()}
@@ -1301,7 +1409,7 @@ async function renderDetails(type, id) {
       const initialSeason = availableSeasons[0]?.season_number || 1;
       seasons = `<div class="episode-browser"><div class="season-picker"><label for="season-select">Season</label><select id="season-select">${availableSeasons.map((season) => `<option value="${season.season_number}">${escapeHtml(season.name)}</option>`).join("")}</select><a class="button button-outline season-detail-link" id="season-details-link" href="#/tv/${item.id}/season/${initialSeason}">Season details</a><label for="episode-select">Episode</label><select id="episode-select" data-show-id="${item.id}"><option>Loading episodes...</option></select><button class="button button-primary episode-play" data-action="watch-episode" data-type="tv" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} Play episode</button></div><div class="season-detail-summary" id="season-detail-summary"></div><div class="episode-list-heading"><div><span class="eyebrow">SEASON EPISODES</span><h2>Episodes</h2></div><span class="episode-count" id="episode-count"></span></div><div class="episode-list" id="episode-list" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episodes...</span></div></div></div>`;
     }
-    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')"></div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img ${responsiveImageAttrs(item.poster_path, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(titleOf(item))} poster" loading="eager" decoding="async">` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}</div>${seasons}</div></div></div></section>${richDetailsMarkup(item, type)}<div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+    page.innerHTML = `<section class="detail-page"><div class="detail-backdrop" style="--detail-image:url('${backdrop}')">${comingSoonMarkup(item, type)}</div><div class="detail-content"><button class="back-link" data-action="back">${icon("back")} Back to browsing</button><div class="detail-layout"><div class="detail-poster">${item.poster_path ? `<img ${responsiveImageAttrs(item.poster_path, "(max-width: 760px) 25vw, 280px")} alt="${escapeHtml(titleOf(item))} poster" loading="eager" decoding="async">${comingSoonMarkup(item, type)}` : '<div class="poster-placeholder">PRY<span>PLAY</span></div>'}</div><div class="detail-copy"><span class="eyebrow">${type === "tv" ? "SERIES" : "FEATURED FILM"} <span class="kicker-divider">/</span> ${escapeHtml(yearOf(item))}</span><h1>${escapeHtml(titleOf(item))}</h1><div class="detail-facts"><span class="rating">${icon("star")} ${Number(item.vote_average || 0).toFixed(1)}</span><span>${type === "tv" ? `${item.number_of_seasons || 0} Seasons` : item.runtime ? `${item.runtime} min` : "Feature film"}</span><span>${escapeHtml(item.original_language?.toUpperCase() || "")}</span></div><div class="genre-list">${genres}</div><h2>Overview</h2><p class="overview">${escapeHtml(item.overview || "No description is available for this title yet.")}</p>${cast ? `<p class="cast-line"><strong>Starring</strong> ${escapeHtml(cast)}</p>` : ""}<div class="detail-actions"><button class="button button-primary" data-action="${type === "tv" ? "watch-episode" : "play"}" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${icon("play")} ${type === "tv" ? "Play first episode" : "Watch now"}</button>${trailer ? `<button class="button button-glass" data-action="trailer" data-key="${escapeHtml(trailer.key)}">${icon("play")} Watch trailer</button>` : ""}<button class="button button-glass" data-action="toggle-favorite" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${isFavorited(type, item.id) ? "Remove Favorite" : "Add to Favorites"}</button><button class="button button-glass" data-action="toggle-watchlist" data-type="${type}" data-id="${item.id}" data-title="${escapeHtml(titleOf(item))}" data-poster="${escapeHtml(item.poster_path || "")}" data-year="${escapeHtml(yearOf(item))}" data-rating="${Number(item.vote_average || 0)}">${isWatchlisted(type, item.id) ? "Remove from Watch Later" : "Watch Later"}</button></div>${seasons}</div></div></div></section>${richDetailsMarkup(item, type)}<div id="detail-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
     loadGenreRecommendations(type, id, item.genres || []);
     if (type === "tv") await loadEpisodes(id, Number(document.querySelector("#season-select")?.value || 1));
   } catch (error) { setError(error); }
@@ -1497,7 +1605,7 @@ function watchEmbedUrl(type, id, season = "1", episode = "1") {
 
 function renderWatch(type, id, season = "1", episode = "1") {
   setActiveNav("");
-  page.innerHTML = `<section class="watch-page"><div class="watch-topbar"><button class="back-link" data-action="back">${icon("back")} Back</button><span class="watch-brand"><img class="brand-mark" src="/android-chrome-192x192.png" alt="" width="21" height="21" /> PRYPLAY <span class="watch-divider">/</span> PLAYER</span><a href="https://cinesrc.st/docs" target="_blank" rel="noopener noreferrer" class="player-help">Player help ↗</a></div><div class="player-frame"><iframe id="watch-player" src="${watchEmbedUrl(type, id, season, episode)}" title="Video player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe></div>${type === "tv" ? '<div id="watch-episode-controls" class="watch-episode-controls" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episode choices...</span></div></div>' : ""}<div class="player-note"><span>ⓘ</span><p>CineSRC is a third-party player, so PRYPLAY cannot reliably filter ads and trackers inside it. For optional browser-level filtering, see the <a href="https://adguard.com/en/adguard-browser-extension/overview.html" target="_blank" rel="noopener noreferrer">official AdGuard browser extension</a>. PRYPLAY does not host video content.</p></div></section><div id="watch-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+  page.innerHTML = `<section class="watch-page"><div class="watch-topbar"><button class="back-link" data-action="back">${icon("back")} Back</button><span class="watch-brand"><img class="brand-mark" src="/android-chrome-192x192.png" alt="" width="21" height="21" /> PRYPLAY <span class="watch-divider">/</span> PLAYER</span><a href="https://cinesrc.st/docs" target="_blank" rel="noopener noreferrer" class="player-help">Player help ↗</a></div><div class="player-frame"><iframe id="watch-player" src="${watchEmbedUrl(type, id, season, episode)}" title="Video player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe></div>${type === "tv" ? '<div id="watch-episode-controls" class="watch-episode-controls" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episode choices...</span></div></div>' : ""}<div class="player-note"><span>ⓘ</span><p>PRYPLAY does not host video content.</p></div></section><div id="watch-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
   loadWatchMetadata(type, id, season, episode);
 }
 
@@ -1674,7 +1782,7 @@ function watchItem(type, id, season, episode, metadata = {}) {
 }
 
 function isKnownRoute(path) {
-  return ["/", "/movies", "/tv", "/genres", "/search"].includes(path)
+  return ["/", "/movies", "/tv", "/genres", "/search", "/favorites", "/watchlist", "/history"].includes(path)
     || /^\/language\/[a-z]{2,3}$/i.test(path)
     || /^\/genre\/\d+$/.test(path)
     || /^\/watch\/(?:movie|tv)\/\d+$/.test(path)
@@ -1687,6 +1795,7 @@ function navigate() {
   stopHeroAutoplay();
   document.querySelector("#main-nav").classList.remove("nav-open");
   document.querySelector("#mobile-menu-toggle").setAttribute("aria-expanded", "false");
+  closeProfileMenu();
   languageNav.classList.remove("language-open");
   languageTrigger.setAttribute("aria-expanded", "false");
   const [rawPath, rawQuery = ""] = window.location.hash.slice(1).split("?");
@@ -1706,6 +1815,9 @@ function navigate() {
   else if (path === "/movies") renderCollection("movie");
   else if (path === "/tv") renderCollection("tv");
   else if (path === "/genres") renderGenres();
+  else if (path === "/favorites") renderLocalLibrary("favorites");
+  else if (path === "/watchlist") renderLocalLibrary("watchlist");
+  else if (path === "/history") renderLocalLibrary("history");
   else if (path.startsWith("/language/")) renderLanguage(path.split("/")[2], query.get("name") || "Language");
   else if (path === "/search") {
     const term = query.get("q") || "";
@@ -1791,6 +1903,44 @@ document.addEventListener("click", async (event) => {
       year: target.dataset.year,
       rating: target.dataset.rating
     });
+  }
+  if (action === "toggle-favorite") {
+    const item = {
+      id,
+      type,
+      title: target.dataset.title,
+      poster_path: target.dataset.poster,
+      release_date: target.dataset.year,
+      vote_average: Number(target.dataset.rating || 0)
+    };
+    toggleFavorite(item);
+    const favorited = isFavorited(type, id);
+    target.textContent = favorited ? "Remove Favorite" : "Add to Favorites";
+  }
+  if (action === "toggle-watchlist") {
+    const item = {
+      id,
+      type,
+      title: target.dataset.title,
+      poster_path: target.dataset.poster,
+      release_date: target.dataset.year,
+      vote_average: Number(target.dataset.rating || 0)
+    };
+    toggleWatchlist(item);
+    const watchlisted = isWatchlisted(type, id);
+    target.textContent = watchlisted ? "Remove from Watch Later" : "Watch Later";
+  }
+  if (action === "remove-favorite") {
+    const favorites = readFavorites().filter((item) => !(item.type === type && String(item.id) === String(id)));
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+    showToast("Removed from Favorites.");
+    navigate();
+  }
+  if (action === "remove-watchlist") {
+    const watchlist = readWatchlist().filter((item) => !(item.type === type && String(item.id) === String(id)));
+    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist));
+    showToast("Removed from Watch Later.");
+    navigate();
   }
   if (action === "toggle-home-pin") updatePinnedSection("toggle", target.dataset.section);
   if (action === "move-home-section") updatePinnedSection("move", target.dataset.section, Number(target.dataset.direction));
@@ -1904,6 +2054,31 @@ document.addEventListener("click", (event) => {
     languageNav.classList.remove("language-open");
     languageTrigger.setAttribute("aria-expanded", "false");
   }
+});
+
+const profileNav = document.querySelector("#profile-nav");
+const profileButton = document.querySelector("#profile-button");
+const profileMenu = document.querySelector("#profile-menu");
+
+function closeProfileMenu() {
+  if (!profileNav || !profileButton) return;
+  profileNav.classList.remove("profile-open");
+  profileButton.setAttribute("aria-expanded", "false");
+}
+
+profileButton?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const isOpen = profileNav.classList.toggle("profile-open");
+  profileButton.setAttribute("aria-expanded", String(isOpen));
+  if (isOpen) profileMenu?.querySelector("a")?.focus();
+});
+
+document.addEventListener("click", (event) => {
+  if (!profileNav?.contains(event.target)) closeProfileMenu();
+});
+
+document.querySelectorAll("[data-profile-link]").forEach((link) => {
+  link.addEventListener("click", () => closeProfileMenu());
 });
 
 document.querySelector("#mobile-menu-toggle").addEventListener("click", (event) => {
