@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://pryplay.vercel.app/sitemap.xml

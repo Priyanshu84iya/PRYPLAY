@@ -4,6 +4,8 @@ inject({ mode: import.meta.env.PROD ? "production" : "development" });
 
 const API_ROOT = import.meta.env.PROD ? "/api/tmdb" : "https://api.themoviedb.org/3";
 const IMAGE_ROOT = "https://image.tmdb.org/t/p/";
+const VIDRIFT_ORIGIN = "https://embed.vidrift.net";
+const PRYPLAY_LOGO_URL = "https://pryplay.vercel.app/android-chrome-512x512.png";
 const STORAGE_KEY = "pryplay.tmdb-api-key";
 const PLAYBACK_HISTORY_KEY = "pryplay.playback-history";
 const PINNED_HOME_SECTIONS_KEY = "pryplay.pinned-home-sections";
@@ -30,6 +32,7 @@ let heroPaused = false;
 let heroTransitionToken = 0;
 let episodeRequestToken = 0;
 let watchEpisodeRequestToken = 0;
+let activePlayerServer = 1;
 let searchDebounceTimer = 0;
 let searchRequestController = null;
 let searchSuggestionItems = [];
@@ -1690,15 +1693,51 @@ function episodeCardMarkup(episode, showId, seasonNumber, showMetadata) {
   </button><div class="episode-entry-meta">${metadata ? `<span>${escapeHtml(metadata)}</span>` : ""}${guestStars.length ? `<span>Guest stars: ${guestStars.map((person) => personLinkMarkup(person)).join(", ")}</span>` : ""}<a href="#/tv/${showId}/season/${seasonNumber}/episode/${episodeNumber}">Episode details <span aria-hidden="true">→</span></a></div></div>`;
 }
 
-function watchEmbedUrl(type, id, season = "1", episode = "1") {
-  return type === "tv"
-    ? `https://cinesrc.st/embed/tv/${encodeURIComponent(id)}?s=${encodeURIComponent(season)}&e=${encodeURIComponent(episode)}`
-    : `https://cinesrc.st/embed/movie/${encodeURIComponent(id)}`;
+function watchEmbedUrl(type, id, season = "1", episode = "1", server = 1, title = "") {
+  if (Number(server) === 1) {
+    return type === "tv"
+      ? `https://cinesrc.st/embed/tv/${encodeURIComponent(id)}?s=${encodeURIComponent(season)}&e=${encodeURIComponent(episode)}`
+      : `https://cinesrc.st/embed/movie/${encodeURIComponent(id)}`;
+  }
+
+  const path = type === "tv"
+    ? `/embed/tv/${encodeURIComponent(id)}/${encodeURIComponent(season)}/${encodeURIComponent(episode)}`
+    : `/embed/movie/${encodeURIComponent(id)}`;
+  const params = new URLSearchParams({
+    brand: "PRYPLAY",
+    brandLogo: PRYPLAY_LOGO_URL,
+    watermark: "1"
+  });
+  if (title) params.set("title", title);
+  return `${VIDRIFT_ORIGIN}${path}?${params.toString()}`;
 }
 
 function renderWatch(type, id, season = "1", episode = "1") {
   setActiveNav("");
-  page.innerHTML = `<section class="watch-page"><div class="watch-topbar"><button class="back-link" data-action="back">${icon("back")} Back</button><span class="watch-brand"><img class="brand-mark" src="/android-chrome-192x192.png" alt="" width="21" height="21" /> PRYPLAY <span class="watch-divider">/</span> PLAYER</span><a href="https://cinesrc.st/docs" target="_blank" rel="noopener noreferrer" class="player-help">Player help ↗</a></div><div class="player-frame"><iframe id="watch-player" src="${watchEmbedUrl(type, id, season, episode)}" title="Video player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe></div>${type === "tv" ? '<div id="watch-episode-controls" class="watch-episode-controls" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episode choices...</span></div></div>' : ""}<div class="player-note"><span>ⓘ</span><p>PRYPLAY does not host video content.</p></div></section><div id="watch-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
+  season = season || "1";
+  episode = episode || "1";
+  activePlayerServer = 1;
+  const historyEntry = readPlaybackHistory().find((item) => item.type === type && String(item.id) === String(id));
+  const title = historyEntry?.title || "";
+  page.innerHTML = `
+    <section class="watch-page">
+      <div class="watch-topbar">
+        <button class="back-link" data-action="back">${icon("back")} Back</button>
+        <span class="watch-brand"><img class="brand-mark" src="/android-chrome-192x192.png" alt="" width="21" height="21" /> PRYPLAY <span class="watch-divider">/</span> PLAYER</span>
+        <a href="https://cinesrc.st/docs" target="_blank" rel="noopener noreferrer" class="player-help">Player help ↗</a>
+      </div>
+      <div class="player-frame">
+        <iframe id="watch-player" src="${watchEmbedUrl(type, id, season, episode, activePlayerServer, title)}" data-type="${escapeHtml(type)}" data-id="${escapeHtml(id)}" data-season="${escapeHtml(season)}" data-episode="${escapeHtml(episode)}" data-title="${escapeHtml(title)}" title="Video player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" referrerpolicy="no-referrer" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+      </div>
+      <div class="player-server-controls" role="group" aria-label="Video server">
+        <button class="player-server-button is-active" type="button" data-action="select-player-server" data-server="1" aria-pressed="true">Server 1 – Recommended</button>
+        <button class="player-server-button" type="button" data-action="select-player-server" data-server="2" aria-pressed="false">Server 2</button>
+      </div>
+      <p class="player-server-hint">Server 1 is recommended for an ad-free viewing experience, as its built-in restrictions block many unwanted pop-ups and advertising redirects. Server 2 may display advertisements or unwanted pop-ups and does not provide complete ad-blocking protection.</p>
+      ${type === "tv" ? '<div id="watch-episode-controls" class="watch-episode-controls" aria-live="polite"><div class="episode-list-loading"><span class="loader"></span><span>Loading episode choices...</span></div></div>' : ""}
+      <div class="player-note"><span>ⓘ</span><p>PRYPLAY does not host video content.</p></div>
+    </section>
+    <div id="watch-recommendations" class="detail-recommendations" aria-live="polite"></div>`;
   loadWatchMetadata(type, id, season, episode);
 }
 
@@ -1707,8 +1746,17 @@ async function loadWatchMetadata(type, id, seasonNumber, episodeNumber) {
   try {
     const item = await api(`/${type}/${id}`);
     if (!recommendationContainer?.isConnected) return;
+    const player = document.querySelector("#watch-player");
+    if (player?.dataset.id === String(id) && !player.dataset.title) {
+      player.dataset.title = titleOf(item);
+      if (activePlayerServer === 2) {
+        player.src = watchEmbedUrl(type, id, player.dataset.season, player.dataset.episode, activePlayerServer, player.dataset.title);
+      }
+    }
+    const currentSeason = player?.dataset.season || seasonNumber;
+    const currentEpisode = player?.dataset.episode || episodeNumber;
     loadGenreRecommendations(type, id, item.genres || [], recommendationContainer);
-    if (type === "tv") await renderWatchEpisodeControls(item, id, seasonNumber, episodeNumber);
+    if (type === "tv") await renderWatchEpisodeControls(item, id, currentSeason, currentEpisode);
   } catch (error) {
     if (recommendationContainer?.isConnected) {
       recommendationContainer.innerHTML = `<section class="content-row"><p class="recommendation-state recommendation-error">Suggestions couldn't be loaded: ${escapeHtml(error.message || "Please try again in a moment.")}</p></section>`;
@@ -1821,7 +1869,15 @@ async function loadWatchEpisodes(showId, seasonNumber, preferredEpisode = "1") {
 
 function selectWatchEpisode(showId, seasonNumber, episodeNumber) {
   const player = document.querySelector("#watch-player");
-  if (player) player.src = watchEmbedUrl("tv", showId, seasonNumber, episodeNumber);
+  if (player) {
+    player.dataset.season = String(seasonNumber);
+    player.dataset.episode = String(episodeNumber);
+    player.src = watchEmbedUrl("tv", showId, seasonNumber, episodeNumber, activePlayerServer, player.dataset.title);
+  }
+  updateWatchEpisodeHistory(showId, seasonNumber, episodeNumber);
+}
+
+function updateWatchEpisodeHistory(showId, seasonNumber, episodeNumber) {
   const hash = `#/watch/tv/${encodeURIComponent(showId)}?season=${encodeURIComponent(seasonNumber)}&episode=${encodeURIComponent(episodeNumber)}`;
   window.history.replaceState(window.history.state, "", hash);
   const historyItems = readPlaybackHistory();
@@ -1832,6 +1888,88 @@ function selectWatchEpisode(showId, seasonNumber, episodeNumber) {
     localStorage.setItem(PLAYBACK_HISTORY_KEY, JSON.stringify(historyItems));
   }
 }
+
+function selectPlayerServer(server) {
+  const player = document.querySelector("#watch-player");
+  if (!player || ![1, 2].includes(Number(server))) return;
+  activePlayerServer = Number(server);
+  if (activePlayerServer === 1) {
+    player.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-presentation");
+    player.setAttribute("referrerpolicy", "no-referrer");
+  } else {
+    player.removeAttribute("sandbox");
+    player.removeAttribute("referrerpolicy");
+  }
+  player.src = watchEmbedUrl(
+    player.dataset.type,
+    player.dataset.id,
+    player.dataset.season,
+    player.dataset.episode,
+    activePlayerServer,
+    player.dataset.title
+  );
+  document.querySelectorAll(".player-server-button").forEach((button) => {
+    const isActive = Number(button.dataset.server) === activePlayerServer;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  });
+  const helpLink = document.querySelector(".player-help");
+  if (helpLink) helpLink.href = activePlayerServer === 1 ? "https://cinesrc.st/docs" : "https://vidrift.net/docs";
+}
+
+function handleVidriftMessage(event) {
+  if (event.origin !== VIDRIFT_ORIGIN) return;
+  const player = document.querySelector("#watch-player");
+  const message = event.data;
+  if (event.source !== player?.contentWindow || message?.type !== "vidrift:episode") return;
+  if (message.mediaType !== "tv" || String(message.tmdbId) !== player.dataset.id) return;
+  const season = Number(message.season);
+  const episode = Number(message.episode);
+  if (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode < 1) return;
+  player.dataset.season = String(season);
+  player.dataset.episode = String(episode);
+  updateWatchEpisodeHistory(player.dataset.id, season, episode);
+  void syncWatchEpisodeControlsFromVidrift(player, season, episode);
+}
+
+async function syncWatchEpisodeControlsFromVidrift(player, season, episode) {
+  const seasonSelect = document.querySelector("#watch-season-select");
+  if (seasonSelect?.querySelector(`option[value="${season}"]`)) {
+    seasonSelect.value = String(season);
+    seasonSelect.dataset.activeSeason = String(season);
+  }
+  const episodeSelect = document.querySelector("#watch-episode-select");
+  if (!episodeSelect) return;
+  const requestToken = ++watchEpisodeRequestToken;
+  episodeSelect.dataset.seasonNumber = String(season);
+  episodeSelect.innerHTML = `<option value="${episode}">E${String(episode).padStart(2, "0")} · Episode ${episode}</option>`;
+  episodeSelect.value = String(episode);
+  episodeSelect.disabled = false;
+  const status = document.querySelector("#watch-episode-status");
+  if (status) status.textContent = "";
+
+  try {
+    const seasonData = await fetchSeasonDetails(player.dataset.id, season);
+    if (requestToken !== watchEpisodeRequestToken
+      || !episodeSelect.isConnected
+      || player !== document.querySelector("#watch-player")
+      || player.dataset.season !== String(season)
+      || player.dataset.episode !== String(episode)) return;
+    const episodes = [...(seasonData.episodes || [])];
+    if (!episodes.some((item) => Number(item.episode_number) === episode)) {
+      episodes.unshift({ episode_number: episode, name: `Episode ${episode}` });
+    }
+    episodeSelect.innerHTML = episodes.map((item) => `<option value="${item.episode_number}">E${String(item.episode_number).padStart(2, "0")} · ${escapeHtml(item.name || `Episode ${item.episode_number}`)}</option>`).join("");
+    episodeSelect.value = String(episode);
+    episodeSelect.disabled = episodes.length < 2;
+  } catch (error) {
+    if (requestToken === watchEpisodeRequestToken && status?.isConnected) {
+      status.textContent = error.message || "Episode choices couldn't be loaded.";
+    }
+  }
+}
+
+window.addEventListener("message", handleVidriftMessage);
 
 function openTrailer(key) {
   modalRoot.innerHTML = `<div class="modal-backdrop" data-dismiss-modal><section class="modal trailer-modal" role="dialog" aria-modal="true" aria-label="Movie trailer"><button class="modal-close" data-dismiss-modal aria-label="Close">${icon("close")}</button><div class="trailer-frame"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1" title="Trailer" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div></section></div>`;
@@ -1934,6 +2072,42 @@ function navigate() {
   dismissSplashScreen();
 }
 
+async function completeAniListOAuthCallback() {
+  const callbackUrl = new URL(window.location.href);
+  const code = callbackUrl.searchParams.get("code");
+  const state = callbackUrl.searchParams.get("state");
+  const oauthError = callbackUrl.searchParams.get("error");
+  if (!code && !state && !oauthError) return;
+
+  callbackUrl.searchParams.delete("code");
+  callbackUrl.searchParams.delete("state");
+  callbackUrl.searchParams.delete("error");
+  callbackUrl.searchParams.delete("error_description");
+  window.history.replaceState(window.history.state, "", `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`);
+
+  if (oauthError) {
+    showToast("AniList authorization was not completed.");
+    return;
+  }
+  if (!code || !state) {
+    showToast("AniList authorization could not be validated. Please try again.");
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/anilist/callback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "AniList account connection failed.");
+    showToast("AniList account connected.");
+  } catch (error) {
+    showToast(error.message || "AniList account connection failed.");
+  }
+}
+
 function dismissSplashScreen() {
   if (!splashScreen || splashScreen.classList.contains("is-hidden")) return;
   window.setTimeout(() => {
@@ -1975,6 +2149,7 @@ document.addEventListener("click", async (event) => {
   if (action === "suggest-movie") suggestMovie();
   if (action === "install-pwa") installPwa(target.dataset.platform);
   if (action === "download-instructions") showDownloadInstructions(target.dataset.platform);
+  if (action === "select-player-server") selectPlayerServer(target.dataset.server);
   if (action === "details") window.location.hash = `#/${type}/${id}`;
   if (action === "image-preview") openImagePreview(target.dataset.imagePath, target.dataset.caption);
   if (action === "play") watchItem(type, id, target.dataset.season, target.dataset.episode, {
@@ -2212,6 +2387,7 @@ window.addEventListener("offline", () => {
 window.addEventListener("online", () => {
   if (page.querySelector(".network-error")) navigate();
 });
+void completeAniListOAuthCallback();
 navigate();
 initializePwa();
 

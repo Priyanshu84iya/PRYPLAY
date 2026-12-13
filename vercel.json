@@ -3,6 +3,10 @@
     {
       "source": "/api/tmdb/:path*",
       "destination": "/api/tmdb?path=:path*"
+    },
+    {
+      "source": "/api/anilist/:path*",
+      "destination": "/api/anilist?path=:path*"
     }
   ]
 }
