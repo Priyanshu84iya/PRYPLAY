@@ -1,3 +1,7 @@
+import { inject } from "@vercel/analytics";
+
+inject({ mode: import.meta.env.PROD ? "production" : "development" });
+
 const API_ROOT = import.meta.env.PROD ? "/api/tmdb" : "https://api.themoviedb.org/3";
 const IMAGE_ROOT = "https://image.tmdb.org/t/p/";
 const STORAGE_KEY = "pryplay.tmdb-api-key";
