@@ -2342,6 +2342,184 @@ body {
   }
 }
 
+.download-page-heading .eyebrow {
+  color: var(--red);
+}
+
+.download-page {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  padding: 132px clamp(20px, 5vw, 64px) 90px;
+}
+
+.download-page-heading {
+  max-width: 670px;
+  margin: 0 auto 38px;
+  text-align: center;
+}
+
+.download-page-heading h1 {
+  margin: 13px 0 10px;
+  font: 800 clamp(36px, 5vw, 55px)/1.08 "Manrope", sans-serif;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+.download-page-heading p {
+  margin: 0;
+  color: #a7a7b0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.download-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.download-platform-card {
+  min-width: 0;
+  min-height: 245px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 24px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 12px;
+  background: #111216;
+}
+
+.download-platform-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 10px;
+  color: #f1f1f3;
+  background: rgba(255,255,255,.04);
+}
+
+.download-platform-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.download-platform-card h2 {
+  margin: 0;
+  font: 700 19px/1.3 "Manrope", sans-serif;
+}
+
+.download-platform-card p {
+  margin: 7px 0 0;
+  color: #a5a6ad;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.download-platform-card p strong {
+  color: #e3e3e7;
+  font-weight: 600;
+}
+
+.download-platform-note {
+  font-size: 10px !important;
+}
+
+.download-platform-action {
+  margin-top: auto;
+  min-height: 43px;
+  font-size: 11px;
+}
+
+.download-platform-card .download-platform-action:first-of-type {
+  margin-top: 21px;
+}
+
+.download-install-status {
+  max-width: 760px;
+  margin: 20px auto 0;
+  padding: 12px 15px;
+  border: 1px solid rgba(240,68,82,.24);
+  border-radius: 8px;
+  color: #e7c5c8;
+  background: rgba(240,68,82,.07);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.download-install-status:empty {
+  display: none;
+}
+
+.download-announcement-backdrop {
+  z-index: 2100;
+}
+
+.download-announcement-modal {
+  width: min(100%, 560px);
+  padding: 48px 42px 40px;
+  text-align: center;
+}
+
+.download-announcement-modal > .eyebrow {
+  color: var(--red);
+}
+
+.download-announcement-modal h2 {
+  margin: 15px 0 26px;
+  font: 800 clamp(30px, 5vw, 42px)/1.13 "Manrope", sans-serif;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+.download-announcement-modal .modal-close:focus-visible,
+.download-announcement-cta:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+
+.download-announcement-cta {
+  min-height: 46px;
+  padding-inline: 20px;
+}
+
+body[data-theme="light"] .download-page-heading p,
+body[data-theme="light"] .download-platform-card p { color: #60636c; }
+body[data-theme="light"] .download-platform-card {
+  color: #202127;
+  border-color: rgba(29,31,38,.12);
+  background: #fff;
+  box-shadow: 0 8px 26px rgba(29,31,38,.045);
+}
+body[data-theme="light"] .download-platform-icon {
+  color: #353840;
+  border-color: rgba(29,31,38,.1);
+  background: #f4f5f7;
+}
+body[data-theme="light"] .download-platform-card p strong { color: #292b31; }
+body[data-theme="light"] .download-install-status {
+  color: #862833;
+  border-color: rgba(197,46,59,.2);
+  background: rgba(197,46,59,.055);
+}
+
+@media (max-width: 620px) {
+  .download-page { padding: 108px 18px 64px; }
+  .download-page-heading { margin-bottom: 28px; }
+  .download-page-heading p { font-size: 12px; }
+  .download-platform-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .download-platform-card { min-height: 220px; padding: 20px; }
+  .download-announcement-modal { padding: 47px 24px 29px; }
+}
+
 .movie-extras {
   position: relative;
   z-index: 1;
@@ -3090,7 +3268,6 @@ body[data-theme="light"] .footer-developed strong { color: #292b31; }
 body[data-theme="light"] .footer-social-link { color: #444750; border-color: rgba(29,31,38,.13); background: rgba(29,31,38,.035); }
 body[data-theme="light"] .footer-social-link:hover { color: #202127; background: rgba(197,46,59,.08); }
 body[data-theme="light"] .footer-bottom { border-color: rgba(29,31,38,.12); }
-body[data-theme="light"] .pwa-install-banner { color: #202127; border-color: rgba(29,31,38,.13); background: rgba(255,255,255,.97); }
 
 .splash-screen {
   position: fixed;
@@ -3190,70 +3367,6 @@ body[data-theme="light"] .pwa-install-banner { color: #202127; border-color: rgb
 @media (max-width: 420px) {
   .theme-toggle { width: 30px; height: 30px; flex-basis: 30px; }
   .theme-toggle svg { width: 15px; height: 15px; }
-}
-
-.pwa-install-banner {
-  position: fixed;
-  z-index: 1000;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
-  left: max(16px, env(safe-area-inset-left));
-  width: min(460px, calc(100vw - 32px));
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid rgba(255,255,255,.14);
-  border-radius: 12px;
-  background: rgba(20,20,24,.97);
-  box-shadow: 0 16px 48px rgba(0,0,0,.42);
-  backdrop-filter: blur(18px);
-}
-
-.pwa-install-banner[hidden] { display: none; }
-.pwa-install-icon {
-  width: 42px;
-  height: 42px;
-  display: block;
-  flex: 0 0 auto;
-  object-fit: cover;
-  border-radius: 12px 12px 12px 3px;
-}
-.pwa-install-copy { min-width: 0; }
-.pwa-install-copy h2 { margin: 0; font: 700 13px "Manrope", sans-serif; }
-.pwa-install-copy p { margin: 4px 0 0; color: #b7b7bf; font-size: 11px; line-height: 1.45; }
-.pwa-install-actions { display: flex; align-items: center; gap: 6px; }
-.pwa-install-button,
-.pwa-install-dismiss {
-  min-height: 36px;
-  border: 0;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.pwa-install-button { padding: 0 12px; color: #fff; background: var(--red-dark); font-size: 11px; font-weight: 700; }
-.pwa-install-button:hover { background: var(--red); }
-.pwa-install-dismiss { width: 32px; color: #bbb; background: transparent; font-size: 22px; line-height: 1; }
-.pwa-install-dismiss:hover { color: #fff; background: rgba(255,255,255,.08); }
-.pwa-install-button:focus-visible,
-.pwa-install-dismiss:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-
-@media (max-width: 520px) {
-  .pwa-install-banner {
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-    left: max(12px, env(safe-area-inset-left));
-    width: auto;
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-    gap: 9px;
-    padding: 11px;
-  }
-  .pwa-install-icon { width: 36px; height: 36px; border-radius: 10px 10px 10px 3px; font-size: 19px; }
-  .pwa-install-copy h2 { font-size: 12px; }
-  .pwa-install-copy p { font-size: 10px; }
-  .pwa-install-actions { gap: 3px; }
-  .pwa-install-button { min-height: 34px; padding-inline: 9px; font-size: 10px; }
-  .pwa-install-dismiss { width: 28px; }
 }
 
 .watch-episode-controls {

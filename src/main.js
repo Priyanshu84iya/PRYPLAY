@@ -32,6 +32,7 @@ let searchSuggestionItems = [];
 let activeSearchSuggestion = -1;
 let toastTimer;
 let deferredInstallPrompt = null;
+let downloadAnnouncementDismissed = false;
 let homeShuffleOrder = null;
 let activeHomeRows = [];
 const titleDetailsCache = new Map();
@@ -833,10 +834,98 @@ function updatePinnedSection(action, sectionId, direction = 0) {
   renderManagedHomeRows(activeHomeRows);
 }
 
+function downloadPageMarkup() {
+  return `<section class="download-page" aria-labelledby="download-page-title">
+    <header class="download-page-heading">
+      <span class="eyebrow">TAKE PRYPLAY WITH YOU</span>
+      <h1 id="download-page-title">Choose your device<span class="heading-period">.</span></h1>
+      <p>Get the PRYPLAY experience on the device you use every day.</p>
+    </header>
+    <div class="download-platform-grid">
+      <article class="download-platform-card">
+        <span class="download-platform-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M4 5h11v10H4zM17 5h11v10H17zM4 17h11v10H4zM17 17h11v10H17z"/></svg></span>
+        <div><h2>Windows</h2><p>Install the native 64-bit PRYPLAY app on your Windows PC.</p></div>
+        <a class="button button-primary download-platform-action" href="https://github.com/Priyanshu84iya/PRYPLAY-WEB-APP/releases/download/1.0.0/PRYPLAY-Setup-1.0.0-x64.exe">Download for Windows <span aria-hidden="true">↓</span></a>
+      </article>
+      <article class="download-platform-card">
+        <span class="download-platform-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M9 11.5a7 7 0 0 1 14 0v9H9zM12 5 9.5 2M20 5l2.5-3M5 13v6M27 13v6M12 15h.01M20 15h.01M12 21v5m8-5v5"/></svg></span>
+        <div><h2>Android</h2><p>Install PRYPLAY from your browser for a quick, app-like experience.</p></div>
+        <p class="download-platform-note">If the install prompt is unavailable, use your browser menu to install the app.</p>
+        <button class="button button-primary download-platform-action" type="button" data-action="install-pwa" data-platform="android">Install on Android <span aria-hidden="true">→</span></button>
+      </article>
+      <article class="download-platform-card">
+        <span class="download-platform-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="7" y="2.5" width="18" height="27" rx="3.5"/><path d="M13 6h6M15 25.5h2"/></svg></span>
+        <div><h2>iPhone</h2><p>Install from Safari: tap <strong>Share</strong>, then choose <strong>Add to Home Screen</strong>.</p></div>
+        <button class="button button-outline download-platform-action" type="button" data-action="download-instructions" data-platform="ios">Safari install instructions <span aria-hidden="true">→</span></button>
+      </article>
+      <article class="download-platform-card">
+        <span class="download-platform-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="4" y="4" width="24" height="19" rx="2"/><path d="M2 28h28l-2-5H4zM12 28l1-5m6 5-1-5"/></svg></span>
+        <div><h2>macOS</h2><p>In Chrome or Edge, open the browser menu and choose <strong>Install PRYPLAY</strong>.</p></div>
+        <button class="button button-outline download-platform-action" type="button" data-action="download-instructions" data-platform="macos">Browser install instructions <span aria-hidden="true">→</span></button>
+      </article>
+    </div>
+    <p class="download-install-status" id="download-install-status" role="status" aria-live="polite"></p>
+  </section>`;
+}
+
+function renderDownloadPage() {
+  closeSearchSuggestions();
+  stopHeroAutoplay();
+  setActiveNav("download");
+  page.innerHTML = downloadPageMarkup();
+}
+
+function showDownloadAnnouncement() {
+  if (downloadAnnouncementDismissed) return;
+  modalRoot.innerHTML = `<div class="modal-backdrop download-announcement-backdrop"><section class="modal download-announcement-modal" role="dialog" aria-modal="true" aria-labelledby="download-announcement-title">
+    <button class="modal-close" type="button" data-dismiss-modal="download-announcement" aria-label="Close announcement">${icon("close")}</button>
+    <span class="eyebrow">PRYPLAY, EVERYWHERE</span>
+    <h2 id="download-announcement-title">PRYPLAY is available on all your devices. Download now!</h2>
+    <a class="button button-primary download-announcement-cta" href="#/download" data-dismiss-modal="download-announcement">Download Now <span aria-hidden="true">→</span></a>
+  </section></div>`;
+  document.querySelector(".download-announcement-modal .modal-close")?.focus();
+}
+
+function setDownloadStatus(message) {
+  const status = document.querySelector("#download-install-status");
+  if (status) status.textContent = message;
+}
+
+function showDownloadInstructions(platform) {
+  const instructions = {
+    android: "On Android, open PRYPLAY in Chrome and choose Install app from the browser menu if the install prompt does not appear.",
+    ios: "In Safari on your iPhone, tap the Share button, scroll if needed, then tap Add to Home Screen and confirm.",
+    macos: "In Chrome or Edge on macOS, open the browser menu and select Install PRYPLAY. In Safari on supported macOS versions, use File > Add to Dock."
+  };
+  if (instructions[platform]) setDownloadStatus(instructions[platform]);
+}
+
+async function installPwa(platform) {
+  if (platform !== "android") return;
+  if (!deferredInstallPrompt) {
+    showDownloadInstructions(platform);
+    return;
+  }
+
+  const installPrompt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  try {
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    setDownloadStatus(choice.outcome === "accepted"
+      ? "PRYPLAY was installed successfully."
+      : "Installation was canceled. You can try again from your browser menu.");
+  } catch (error) {
+    console.error("PRYPLAY install prompt failed.", error);
+    setDownloadStatus("The install prompt could not be opened. Use your browser menu to install PRYPLAY.");
+  }
+}
+
 async function renderHome() {
   closeSearchSuggestions();
   stopHeroAutoplay();
   setActiveNav("home");
+  showDownloadAnnouncement();
   if (!apiKey) {
     page.innerHTML = `${configPanel()}<section class="content-row preview-row"><div class="section-heading"><div><span class="eyebrow">BUILT FOR MOVIE NIGHTS</span><h2>Meet PRYPLAY</h2></div></div><p class="muted-copy">A cinematic home for trending releases, fan-favorite shows and the stories you haven't discovered yet.</p></section>`;
     return;
@@ -1782,7 +1871,7 @@ function watchItem(type, id, season, episode, metadata = {}) {
 }
 
 function isKnownRoute(path) {
-  return ["/", "/movies", "/tv", "/genres", "/search", "/favorites", "/watchlist", "/history"].includes(path)
+  return ["/", "/movies", "/tv", "/genres", "/search", "/favorites", "/watchlist", "/history", "/download"].includes(path)
     || /^\/language\/[a-z]{2,3}$/i.test(path)
     || /^\/genre\/\d+$/.test(path)
     || /^\/watch\/(?:movie|tv)\/\d+$/.test(path)
@@ -1815,6 +1904,7 @@ function navigate() {
   else if (path === "/movies") renderCollection("movie");
   else if (path === "/tv") renderCollection("tv");
   else if (path === "/genres") renderGenres();
+  else if (path === "/download") renderDownloadPage();
   else if (path === "/favorites") renderLocalLibrary("favorites");
   else if (path === "/watchlist") renderLocalLibrary("watchlist");
   else if (path === "/history") renderLocalLibrary("history");
@@ -1855,7 +1945,11 @@ document.addEventListener("click", async (event) => {
     selectSearchSuggestion(Number(target.dataset.searchIndex));
     return;
   }
-  if (target.hasAttribute("data-dismiss-modal")) { modalRoot.innerHTML = ""; return; }
+  if (target.hasAttribute("data-dismiss-modal")) {
+    if (target.dataset.dismissModal === "download-announcement") downloadAnnouncementDismissed = true;
+    modalRoot.innerHTML = "";
+    return;
+  }
   if (target.dataset.scroll) {
     const rail = target.closest(".content-row").querySelector(".movie-rail, .top-ten-rail");
     rail.scrollBy({ left: Number(target.dataset.scroll) * rail.clientWidth * .8, behavior: "smooth" });
@@ -1875,6 +1969,8 @@ document.addEventListener("click", async (event) => {
   if (action === "hero-prev") navigateHero(-1);
   if (action === "hero-next") navigateHero(1);
   if (action === "suggest-movie") suggestMovie();
+  if (action === "install-pwa") installPwa(target.dataset.platform);
+  if (action === "download-instructions") showDownloadInstructions(target.dataset.platform);
   if (action === "details") window.location.hash = `#/${type}/${id}`;
   if (action === "image-preview") openImagePreview(target.dataset.imagePath, target.dataset.caption);
   if (action === "play") watchItem(type, id, target.dataset.season, target.dataset.episode, {
@@ -2094,6 +2190,7 @@ document.addEventListener("keydown", (event) => {
     searchInput.focus();
   }
   if (event.key === "Escape") {
+    if (modalRoot.querySelector(".download-announcement-modal")) downloadAnnouncementDismissed = true;
     modalRoot.innerHTML = "";
     languageNav.classList.remove("language-open");
     languageTrigger.setAttribute("aria-expanded", "false");
@@ -2121,64 +2218,14 @@ function initializePwa() {
     });
   }
 
-  const banner = document.querySelector("#pwa-install-banner");
-  const message = document.querySelector("#pwa-install-message");
-  const installButton = document.querySelector("#pwa-install-button");
-  const dismissButton = document.querySelector("#pwa-install-dismiss");
-  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  if (isStandalone) return;
-
-  banner.hidden = false;
-  let showingInstructions = false;
-
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
-    deferredInstallPrompt = event;
-    if (!banner.hidden && showingInstructions) {
-      showingInstructions = false;
-      installButton.textContent = "Install";
-      message.textContent = "Add PRYPLAY to your device for quick access.";
-    }
+    const platform = navigator.userAgentData?.platform || navigator.platform || "";
+    if (!/^win/i.test(platform) && !/Windows/i.test(navigator.userAgent)) deferredInstallPrompt = event;
   });
 
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
-    banner.hidden = true;
-  });
-
-  installButton.addEventListener("click", async () => {
-    if (!deferredInstallPrompt) {
-      if (showingInstructions) {
-        banner.hidden = true;
-        return;
-      }
-      const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      message.textContent = isAppleMobile
-        ? "Tap Share in your browser, then choose Add to Home Screen."
-        : "Open your browser menu and choose Install app or Add to Home Screen.";
-      installButton.textContent = "Got it";
-      showingInstructions = true;
-      return;
-    }
-
-    const installPrompt = deferredInstallPrompt;
-    deferredInstallPrompt = null;
-    try {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      if (choice.outcome === "accepted") {
-        banner.hidden = true;
-      } else {
-        message.textContent = "PRYPLAY was not installed. You can try again from your browser menu.";
-      }
-    } catch (error) {
-      console.error("PRYPLAY install prompt failed.", error);
-      message.textContent = "Use your browser menu to install PRYPLAY or add it to your home screen.";
-    }
-  });
-
-  dismissButton.addEventListener("click", () => {
-    banner.hidden = true;
+    setDownloadStatus("PRYPLAY was installed successfully.");
   });
 }
