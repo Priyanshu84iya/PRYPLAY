@@ -45,6 +45,140 @@ let activeHomeRows = [];
 const titleDetailsCache = new Map();
 const seasonDetailsCache = new Map();
 const defaultPreferences = { theme: "dark", heroAutoplay: true, language: "en-US", contentType: "all" };
+const FOOTER_CONTACT_EMAIL = "pryavo@gmail.com";
+const INFORMATION_PAGES = {
+  "/about": {
+    eyebrow: "ABOUT PRYPLAY",
+    title: "Discover. Explore. Experience.",
+    intro: "PRYPLAY is an independently developed entertainment discovery project built to help people explore films and television.",
+    sections: [
+      { title: "An independent project", body: "<p>PRYPLAY is not affiliated with or endorsed by TMDB, AniList, or any streaming provider. Its website, interface, and app features are developed independently.</p>" },
+      { title: "Discovery, not a content library", body: "<p>The site presents movie and television information using third-party metadata services. Playback, when available, is provided through third-party embedded players. PRYPLAY does not claim ownership of, or a licence to, third-party films, shows, images, or streams.</p>" },
+      { title: "A project in progress", body: "<p>Availability and features can change as external services change. For details about integrations, data, or rights concerns, see <a href=\"#/project-information\">Project Information</a>, <a href=\"#/attribution\">Third-Party Attribution</a>, and our <a href=\"#/contact\">contact page</a>.</p>" }
+    ]
+  },
+  "/project-information": {
+    eyebrow: "PROJECT INFORMATION",
+    title: "How PRYPLAY works",
+    intro: "A concise guide to the independently developed website and the external services it connects to.",
+    sections: [
+      { title: "The website", body: "<p>PRYPLAY is a browser-based movie and TV discovery interface. It includes search, title details, collections, trailers, and locally saved favorites, watch-later items, preferences, and playback history.</p>" },
+      { title: "Metadata and accounts", body: "<p>Movie and television metadata is requested from TMDB. The project also contains AniList OAuth and API endpoints; the current public interface does not provide AniList browsing or account controls. Each service remains independently operated and subject to its own terms.</p>" },
+      { title: "Embedded playback", body: "<p>The player area embeds third-party services (currently CineSRC and Vidrift). Their content, player code, availability, advertising, and data practices are controlled by those providers. An embedded player is not evidence that PRYPLAY owns, hosts, licenses, or has verified authorization for the material it presents.</p>" },
+      { title: "Independent operation", body: "<p>PRYPLAY is not a service of, partner of, or endorsed by TMDB, AniList, CineSRC, Vidrift, or another streaming provider. See <a href=\"#/attribution\">Third-Party Attribution</a> for names and required notices.</p>" }
+    ]
+  },
+  "/acknowledgements": {
+    eyebrow: "ACKNOWLEDGEMENTS",
+    title: "Built with independent services",
+    intro: "We acknowledge the services and projects that PRYPLAY connects to. Their names and marks belong to their respective owners.",
+    sections: [
+      { title: "TMDB", body: "<p>Movie and television metadata and images are supplied through TMDB and its API. PRYPLAY is not endorsed, certified, or otherwise approved by TMDB. The official attribution and logo are shown on our <a href=\"#/attribution\">Third-Party Attribution</a> page.</p>" },
+      { title: "AniList", body: "<p>The project includes server-side AniList OAuth/API support. The current public interface does not expose AniList browsing or account controls. AniList and its API are operated independently by AniList.</p>" },
+      { title: "Other services", body: "<p>PRYPLAY also uses Vercel for hosting and analytics, Google Fonts, the Ashna AI assistant widget, YouTube's privacy-enhanced embed for trailers, and third-party embedded player services including CineSRC and Vidrift. Their services are governed by their own terms and privacy practices.</p>" }
+    ]
+  },
+  "/terms": {
+    eyebrow: "LEGAL",
+    title: "Terms of Use",
+    intro: "These terms describe the basic conditions for using the PRYPLAY website. They do not replace the terms of third-party services.",
+    sections: [
+      { title: "Using PRYPLAY", body: "<p>You may use the website for lawful personal discovery and browsing. Do not misuse the site, interfere with its operation, attempt unauthorized access, or use it in a way that violates another person's rights or applicable law.</p>" },
+      { title: "Third-party services and material", body: "<p>Metadata, images, trailers, authentication, and embedded playback may depend on external providers. Those providers control their own services and terms. PRYPLAY does not represent that third-party material is available, accurate, authorized, or suitable for every viewer. You are responsible for considering the applicable provider terms and the laws that apply to you.</p><p>PRYPLAY does not claim to own, license, host, or have authorization for third-party video content merely because it appears in an external player.</p>" },
+      { title: "Availability and changes", body: "<p>The site and its integrations are provided as available and may change or become unavailable, including when a third-party service changes or stops responding. No particular feature or external service is promised to remain available.</p>" },
+      { title: "Questions", body: `<p>For questions about these terms, contact <a href="mailto:${FOOTER_CONTACT_EMAIL}?subject=PRYPLAY%20terms%20question">${FOOTER_CONTACT_EMAIL}</a>.</p>` }
+    ]
+  },
+  "/privacy": {
+    eyebrow: "LEGAL",
+    title: "Privacy Policy",
+    intro: "This notice describes the data handling reflected in PRYPLAY's current website and integrations. External providers have their own practices, which PRYPLAY does not control.",
+    sections: [
+      { title: "Information stored in your browser", body: "<p>PRYPLAY uses browser local storage for the TMDB API key you enter, appearance and browsing preferences, pinned homepage sections, favorites, watch-later items, and playback history. These values are stored on that browser and are used to provide the corresponding features; they are not the same as cookies. Clearing site data removes them. The TMDB key is sent to TMDB directly during local development, and to PRYPLAY's same-origin API relay, which forwards requests to TMDB, on the deployed site.</p>" },
+      { title: "AniList authentication cookies", body: "<p>If AniList authorization is initiated through the project's API, the server sets a state cookie that expires after 10 minutes and an access-token cookie whose lifetime follows AniList's response, capped at one year. Both are scoped to <code>/api/anilist</code>, HttpOnly, and SameSite=Lax; they use Secure in production. The token is kept in the cookie rather than returned to frontend JavaScript. Authenticated GraphQL requests made through the API are forwarded by PRYPLAY's server to AniList. The current public interface does not provide AniList account controls; clearing the site's cookies removes the browser-held session cookie.</p>" },
+      { title: "Analytics and hosting", body: "<p>The site initializes Vercel Analytics for usage measurement and is hosted on Vercel. Vercel may process technical and usage information when serving the site and analytics. Consult <a href=\"https://vercel.com/legal/privacy-policy\" target=\"_blank\" rel=\"noopener noreferrer\">Vercel's privacy notice</a> for details about its processing and retention.</p>" },
+      { title: "External services", body: "<p>When features are used, the browser or PRYPLAY's server may send requests to TMDB (including its image service), AniList, Google Fonts, YouTube's privacy-enhanced trailer player, the Ashna AI widget, or embedded players such as CineSRC and Vidrift. Loading an external integration can disclose request and device/network information to that provider; embedded providers may use their own storage or cookies. PRYPLAY does not control their collection, retention, or use. Review the relevant provider's privacy information before using those features.</p>" },
+      { title: "Cookies and your choices", body: "<p>PRYPLAY does not currently offer a site-wide cookie consent banner or cookie preference panel. The AniList authentication cookies described above are used only for that flow; external embeds and services may use their own storage. You can manage local storage and cookies through your browser, though disabling them may prevent saved preferences or authentication from working.</p>" },
+      { title: "Privacy requests", body: `<p>For a privacy question or request, email <a href="mailto:${FOOTER_CONTACT_EMAIL}?subject=PRYPLAY%20privacy%20request">${FOOTER_CONTACT_EMAIL}</a>. Include enough detail to identify the relevant browser data or account session, but do not email passwords, API keys, or other sensitive credentials. See <a href="#/privacy-requests">Privacy Requests</a>.</p>` }
+    ]
+  },
+  "/copyright": {
+    eyebrow: "LEGAL",
+    title: "Copyright Policy",
+    intro: "PRYPLAY respects intellectual-property concerns and provides a direct way to report material associated with its pages.",
+    sections: [
+      { title: "Ownership and third-party services", body: "<p>PRYPLAY's independently developed website and interface are distinct from third-party metadata, artwork, trailers, and embedded player content. Rights to third-party works remain with their respective owners or licensors. The presence of a title, link, or embed does not establish that PRYPLAY owns, licenses, hosts, or has verified authorization for that work.</p>" },
+      { title: "How to raise a concern", body: `<p>If you believe a PRYPLAY page or an integration it presents infringes your rights, send the details described on our <a href="#/dmca">DMCA / Copyright Complaints</a> page to <a href="mailto:${FOOTER_CONTACT_EMAIL}?subject=Copyright%20complaint">${FOOTER_CONTACT_EMAIL}</a>. We will review the report and consider steps within PRYPLAY's control. For material hosted or controlled by another provider, you may also need to contact that provider directly.</p>` },
+      { title: "No legal status implied", body: "<p>This policy explains a contact process; it does not claim that PRYPLAY qualifies for any statutory safe harbor, is compliant with every notice-and-takedown regime, or can remove material from a third-party service.</p>" }
+    ]
+  },
+  "/legal-disclaimer": {
+    eyebrow: "LEGAL",
+    title: "Legal Disclaimer",
+    intro: "PRYPLAY provides an entertainment discovery interface and information from independent third parties.",
+    sections: [
+      { title: "Information and availability", body: "<p>Metadata, ratings, images, schedules, and descriptions may be incomplete, delayed, or inaccurate. External links, APIs, and embedded players may change or become unavailable without notice. PRYPLAY does not guarantee their accuracy, availability, safety, or suitability.</p>" },
+      { title: "Third-party material", body: `<p>External services and embedded content are provided and controlled by their respective providers. PRYPLAY's integration does not itself establish ownership, licensing, or authorization. See <a href="#/attribution">Third-Party Attribution</a> and the <a href="#/copyright">Copyright Policy</a>.</p>` },
+      { title: "Not legal advice", body: "<p>Nothing on this site or in these policies is legal advice or a determination of anyone's rights. If you need legal advice about a specific situation, consult a qualified professional in the relevant jurisdiction.</p>" }
+    ]
+  },
+  "/educational-disclaimer": {
+    eyebrow: "INFORMATION",
+    title: "Educational Disclaimer",
+    intro: "PRYPLAY describes itself as an independent educational project. That description does not grant permission to use copyrighted material.",
+    sections: [
+      { title: "Educational purpose is not a licence", body: "<p>Calling a project educational, personal, or non-commercial does not automatically make copying, displaying, embedding, or distributing copyrighted works lawful. Exceptions and permissions depend on the material, use, jurisdiction, and circumstances.</p>" },
+      { title: "Third-party rights still apply", body: "<p>Rights in films, television programs, artwork, metadata, and other material remain with their respective owners or licensors. PRYPLAY does not claim ownership of or authorization for third-party video content. Users and providers remain responsible for their own conduct and permissions.</p>" },
+      { title: "Report a concern", body: "<p>If you are a rights holder or authorized representative, use the process on our <a href=\"#/dmca\">DMCA / Copyright Complaints</a> page. This is a reporting channel, not a promise of any particular legal outcome.</p>" }
+    ]
+  },
+  "/attribution": {
+    eyebrow: "INFORMATION",
+    title: "Third-Party Attribution",
+    intro: "PRYPLAY is independently developed. The following services retain ownership of their names, marks, APIs, and content.",
+    sections: [
+      { title: "TMDB", body: `<div class="tmdb-attribution"><a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer" aria-label="TMDB website"><img src="/tmdb-logo.svg" alt="TMDB" width="56" height="56" loading="lazy"></a><p>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p></div><p>Movie and television metadata and imagery may be supplied by TMDB. See <a href="https://www.themoviedb.org/api-terms-of-use" target="_blank" rel="noopener noreferrer">TMDB's API Terms of Use</a>.</p>` },
+      { title: "AniList", body: "<p>AniList is an independent anime and manga information service. This project contains AniList OAuth/API support, though its current public interface does not provide AniList browsing or account controls. <a href=\"https://anilist.co/\" target=\"_blank\" rel=\"noopener noreferrer\">Visit AniList</a> and review the <a href=\"https://anilist.gitbook.io/anilist-apiv2-docs/docs/guide/terms-of-use\" target=\"_blank\" rel=\"noopener noreferrer\">AniList API Terms of Use</a>.</p>" },
+      { title: "Other external services", body: "<p>PRYPLAY may connect to YouTube for trailers, Google Fonts for typography, Vercel for hosting and analytics, Ashna AI for its assistant widget, and third-party embedded players including CineSRC and Vidrift. These services are independently operated. Their appearance here is not an endorsement, partnership, or guarantee of their content or practices.</p>" }
+    ]
+  },
+  "/dmca": {
+    eyebrow: "INFORMATION",
+    title: "DMCA / Copyright Complaints",
+    intro: "Rights holders and authorized representatives can report a copyright concern associated with a PRYPLAY page by email.",
+    sections: [
+      { title: "How to submit a report", body: `<p>Email <a href="mailto:${FOOTER_CONTACT_EMAIL}?subject=Copyright%20complaint">${FOOTER_CONTACT_EMAIL}</a> with the subject “Copyright complaint” and include:</p><ul><li>Your name and a reply email address.</li><li>A description of the copyrighted work you believe is affected.</li><li>The exact PRYPLAY page URL and, if possible, the specific title, link, image, or embedded player at issue.</li><li>A brief explanation of your relationship to the rights holder and why you believe the use is unauthorized.</li><li>Any relevant provider or source information, if the concern is about an external player.</li><li>A statement that the information you provide is accurate to the best of your knowledge and that you are the rights holder or authorized to act for them, if applicable.</li></ul><p>Please do not send passwords, API keys, or unnecessary sensitive identity documents. If more information is needed, we will reply to the address you provide.</p>` },
+      { title: "What happens next", body: "<p>We will review reports and consider appropriate steps within PRYPLAY's control, which may include changing or removing a link or embed from a PRYPLAY page. We may ask for clarification or direct you to the third-party provider that controls the material. We cannot remove content from a provider's systems.</p><p>This email process is not a representation that PRYPLAY complies with a particular statutory notice procedure, qualifies for legal immunity or safe harbor, or accepts the legal sufficiency of any notice. A report is assessed on its circumstances; no specific outcome or response time is promised.</p>" }
+    ]
+  },
+  "/contact": {
+    eyebrow: "CONTACT",
+    title: "General Enquiries",
+    intro: "For questions about PRYPLAY's website, features, or project information, email our contact address.",
+    sections: [
+      { title: "Write to us", body: `<p><a class="info-action-link" href="mailto:${FOOTER_CONTACT_EMAIL}?subject=PRYPLAY%20general%20enquiry">${FOOTER_CONTACT_EMAIL}</a></p><p>Please describe the page or feature you are asking about. Do not include passwords, API keys, or other confidential account credentials.</p>` },
+      { title: "Choose the right contact", body: "<p>For personal-data questions, use <a href=\"#/privacy-requests\">Privacy Requests</a>. For rights concerns, use <a href=\"#/copyright-complaints\">Copyright Complaints</a> or see the <a href=\"#/dmca\">complaint process</a>.</p>" }
+    ]
+  },
+  "/privacy-requests": {
+    eyebrow: "CONTACT",
+    title: "Privacy Requests",
+    intro: "Use this contact for questions about personal information associated with PRYPLAY's own website and integrations.",
+    sections: [
+      { title: "Send a request", body: `<p>Email <a class="info-action-link" href="mailto:${FOOTER_CONTACT_EMAIL}?subject=PRYPLAY%20privacy%20request">${FOOTER_CONTACT_EMAIL}</a> with “Privacy request” in the subject. Describe the request and, where possible, the relevant browser, approximate date, or AniList session so we can understand what you mean.</p><p>Do not send passwords, API keys, authentication tokens, or identity documents by ordinary email. PRYPLAY does not control records or processing on TMDB, AniList, or embedded player services; requests about those providers' systems may need to be sent to them directly.</p>` },
+      { title: "Browser-stored information", body: "<p>Favorites, watch-later items, preferences, pinned sections, playback history, and an entered TMDB API key are stored in your browser's local storage. You can remove those values by clearing PRYPLAY's site data in your browser. AniList authentication uses server-set cookies scoped to <code>/api/anilist</code>; see the <a href=\"#/privacy\">Privacy Policy</a> for details.</p>" }
+    ]
+  },
+  "/copyright-complaints": {
+    eyebrow: "CONTACT",
+    title: "Copyright Complaints",
+    intro: "A direct contact page for rights holders and authorized representatives who want to report a copyright concern.",
+    sections: [
+      { title: "Submit a complaint", body: `<p>Email <a class="info-action-link" href="mailto:${FOOTER_CONTACT_EMAIL}?subject=Copyright%20complaint">${FOOTER_CONTACT_EMAIL}</a> with “Copyright complaint” in the subject. Please identify the work, the relevant PRYPLAY page and specific material, your authority to report it, and why you believe it is unauthorized. Include an accurate reply address and any relevant source/provider information.</p><p>For the full checklist and what to expect, read <a href=\"#/dmca\">DMCA / Copyright Complaints</a>. Do not send passwords, API keys, or unnecessary sensitive identity documents.</p>` },
+      { title: "Limits of this contact", body: "<p>PRYPLAY can review and address links or embeds on its own pages, but does not control the independent provider's player or servers. This process does not assert DMCA compliance, legal immunity, or that a third-party provider will remove content.</p>" }
+    ]
+  }
+};
 
 const icon = (name) => {
   const paths = {
@@ -2012,8 +2146,25 @@ function watchItem(type, id, season, episode, metadata = {}) {
   }
 }
 
+function renderInformationPage(path) {
+  const details = INFORMATION_PAGES[path];
+  if (!details) {
+    renderNotFound();
+    return;
+  }
+  page.innerHTML = `<article class="information-page">
+    <header class="information-page-header">
+      <a class="information-back-link" href="#/">← Back to PRYPLAY</a>
+      <span class="eyebrow">${details.eyebrow}</span>
+      <h1>${details.title}</h1>
+      <p>${details.intro}</p>
+    </header>
+    <div class="information-page-sections">${details.sections.map((section) => `<section class="information-section"><h2>${section.title}</h2>${section.body}</section>`).join("")}</div>
+  </article>`;
+}
+
 function isKnownRoute(path) {
-  return ["/", "/movies", "/tv", "/genres", "/search", "/favorites", "/watchlist", "/history", "/download"].includes(path)
+  return ["/", "/movies", "/tv", "/genres", "/search", "/favorites", "/watchlist", "/history", "/download", ...Object.keys(INFORMATION_PAGES)].includes(path)
     || /^\/language\/[a-z]{2,3}$/i.test(path)
     || /^\/genre\/\d+$/.test(path)
     || /^\/watch\/(?:movie|tv)\/\d+$/.test(path)
@@ -2032,6 +2183,9 @@ function navigate() {
   const [rawPath, rawQuery = ""] = window.location.hash.slice(1).split("?");
   const path = rawPath || "/";
   const query = new URLSearchParams(rawQuery);
+  document.title = path in INFORMATION_PAGES
+    ? `${INFORMATION_PAGES[path].title} — PRYPLAY`
+    : "PRYPLAY — Stories worth staying in for";
   if (!isKnownRoute(path)) {
     renderNotFound();
     dismissSplashScreen();
@@ -2050,6 +2204,7 @@ function navigate() {
   else if (path === "/favorites") renderLocalLibrary("favorites");
   else if (path === "/watchlist") renderLocalLibrary("watchlist");
   else if (path === "/history") renderLocalLibrary("history");
+  else if (path in INFORMATION_PAGES) renderInformationPage(path);
   else if (path.startsWith("/language/")) renderLanguage(path.split("/")[2], query.get("name") || "Language");
   else if (path === "/search") {
     const term = query.get("q") || "";
