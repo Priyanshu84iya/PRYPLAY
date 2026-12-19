@@ -1,6 +1,6 @@
 # PRYPLAY
 
-A responsive movie and TV discovery app powered by TMDB, with playback embedded from Vidrift and CineSRC.
+A responsive movie, TV, and anime discovery app powered by TMDB and AniList, with playback embedded from Vidrift and CineSRC.
 
 ## Run locally
 
@@ -17,19 +17,28 @@ Create a free TMDB account and request an API key from [TMDB API settings](https
 - Live trending, popular movie, popular TV and genre data from TMDB
 - Dedicated Genres catalog with cinematic artwork and movie/TV results filters, sorting and Load More
 - Search across movies and TV, detailed pages, ratings, genres, cast and trailers
+- Anime Mode with AniList-powered fuzzy search across titles, alternate names, characters, and genres; filters for genre, year, studio, community score, and airing status; and dedicated genre pages
+- Anime-only TMDB metadata fallback for discovery, title search, details, and recommendations when AniList is unreachable or rate-limited; fallback listings are verified as Japanese animation and clearly labeled
+- Anime discovery shelves for trending, airing, recent AniList entries, seasonal, upcoming, top-rated, popular, manga-based, and action anime; "Because You Watched" rows use local play history with AniList community recommendations
+- Anime-only simulcast schedule with local-timezone display, title/episode sharing, random discovery, title recommendations, characters, staff, sortable/filterable reviews, community scores, and episode/season selection
+- Anime watchlist statuses (Plan to Watch, Watching, Completed, Dropped, On Hold), favorites, and device-local statistics; optional AniList account synchronization uses the server-side OAuth integration
 - Rich movie and TV detail pages with certifications, scores, credits, cast profiles, reviews, and image galleries; dedicated TV season and episode detail pages with episode navigation and playback
 - TV season and episode selection
 - Random popular-movie suggestions from TMDB
 - Personalized homepage shelves with TMDB-backed discovery, refresh-shuffled ordering and persistent pinned sections
 - Continue Watching shortcuts for recently launched titles and the last selected TV episode
-- CineSRC as the default movie and TV player, with Vidrift available as Server 2
+- CineSRC as Server 1 and Vidrift as Server 2 for movie, TV, and anime playback
 - Ashna AI assistant widget embedded from the site header
-- Installable PWA with a browser-aware install option and offline app shell
+- Installable PWA with a browser-aware install option, offline app shell, cached public AniList metadata, and cached AniList artwork; embedded video is not downloaded or available offline
 - Persistent dark and light appearance modes
 - Responsive layout, loading states, API error feedback and mobile navigation
 
-Playback defaults to CineSRC as Server 1, with Vidrift available as Server 2. PRYPLAY does not host video content; playback is supplied by third-party providers and depends on their availability and terms.
+Playback defaults to CineSRC as Server 1, with Vidrift available as Server 2. PRYPLAY does not host video content; playback is supplied by third-party providers and depends on their availability and terms. Anime discovery uses AniList metadata first. When AniList is unavailable, Anime Mode uses the configured TMDB API key for best-effort Japanese-animation metadata and labels that fallback; TMDB cannot replace AniList's weekly airing schedule or AniList-only tags. Anime playback uses TMDB identifiers accepted by the embed providers, so a TMDB API key is required to start playback. Metadata fallback does not switch video providers or make TMDB a streaming server.
 Continue Watching remembers the title and selected episode when playback is launched. The embedded player does not expose its playback position to PRYPLAY, so the app does not display or store a watch-progress percentage.
+
+Anime watchlist changes are stored on the current device and can optionally be synchronized with AniList after account authorization. Anime statistics count player launches and estimate duration from AniList metadata; they cannot confirm that an episode finished or measure actual watch time. "Because You Watched" uses AniList community recommendations seeded by local play history; PRYPLAY does not have a cross-user dataset for its own collaborative-filtering model.
+
+Offline Anime Mode is limited to the app shell, previously cached public AniList query responses, and AniList images the browser has already loaded. A first visit to uncached anime, account sync, and all embedded playback still require a network connection. No video download is offered. On the anime player page, F requests fullscreen; Space and seek shortcuts, Chromecast/AirPlay, cast controls, adaptive-stream controls, and provider/CDN controls are unavailable because the third-party players are cross-origin embeds.
 
 PRYPLAY is a Vite frontend with a small Vercel function for relaying TMDB API requests. It does not bundle AdGuard filter lists or provide a website-managed ad blocker for CineSRC, Vidrift, or the rest of the site. Browser pages cannot reliably filter requests made inside cross-origin player frames; Vidrift's [official documentation](https://vidrift.net/docs) notes that public embeds carry an ad. For browser-level filtering, install the [official AdGuard browser extension](https://adguard.com/en/adguard-browser-extension/overview.html) and enable its Base and Tracking Protection filters. System or network-level AdGuard DNS is another option. These tools run outside PRYPLAY, may affect provider playback, and cannot guarantee that every ad is removed.
 
@@ -39,13 +48,15 @@ The page's Content Security Policy allows Vidrift, CineSRC, and YouTube's privac
 
 ## Search engine indexing
 
-The site publishes its canonical URL, social preview metadata, and `WebSite` structured data in `index.html`; `public/robots.txt` points crawlers to `public/sitemap.xml`. The sitemap lists the canonical homepage because PRYPLAY uses hash-based routes. These technical SEO signals help crawlers identify the site but cannot guarantee rankings. Verify the domain with Google Search Console and Bing Webmaster Tools, then submit the sitemap.
+The site publishes its canonical URL, social preview metadata, and `WebSite` structured data in `index.html`; Anime detail and episode views update page metadata and add JSON-LD in the browser. `public/robots.txt` points crawlers to `public/sitemap.xml`. The sitemap lists the canonical homepage because PRYPLAY uses hash-based routes, and client-side metadata is not server-rendered; dynamic anime URLs are therefore shareable but are not individually guaranteed to be indexed or previewed by crawlers. Verify the domain with Google Search Console and Bing Webmaster Tools, then submit the sitemap.
+
+Anime Mode uses a browser-side request debounce and local metadata cache, but the project has no configured shared rate limiter, bot-protection/WAF provider, or consent-management service. The AniList client secret remains server-only. Configure hosting-level HTTPS, rate limiting, bot protection, and any legally required GDPR/DPDP consent and privacy workflows for the deployment; PRYPLAY does not claim those deployment services are active.
 
 ## AniList OAuth
 
 The AniList authorization-code flow runs through the Vercel serverless function at `/api/anilist`. Set `ANILIST_CLIENT_ID=59983`, `ANILIST_CLIENT_SECRET`, and `ANILIST_REDIRECT_URI=https://pryplay.vercel.app/` in Vercel's server-side environment settings. Never prefix the client secret with `VITE_` or expose it in frontend code. The `.env.example` file documents the variable names; keep any real local secret in the ignored `.env` file.
 
-Start account authorization by visiting `/api/anilist/auth`. The website completes the callback at the registered root redirect URL, then stores the token in an HttpOnly, SameSite cookie scoped to `/api/anilist`; the token is not returned to frontend JavaScript. `GET /api/anilist/me` returns the authenticated AniList profile, and same-origin `POST /api/anilist/graphql` requests can read or update AniList lists. `POST /api/anilist/logout` clears the local session. AniList tokens last one year and do not support refresh tokens, so users must authorize again after expiration. No AniList interface existed in this project, so these changes add backend authentication/API support without adding new UI.
+Anime Mode fetches public discovery and title data directly from AniList and does not require an AniList account. The separate optional authorization-code flow runs through the Vercel serverless function at `/api/anilist`. Start account authorization by visiting `/api/anilist/auth`. The website completes the callback at the registered root redirect URL, then stores the token in an HttpOnly, SameSite cookie scoped to `/api/anilist`; the token is not returned to frontend JavaScript. `GET /api/anilist/me` returns the authenticated AniList profile, and same-origin `POST /api/anilist/graphql` requests can read or update AniList lists. `POST /api/anilist/logout` clears the local session. AniList tokens last one year and do not support refresh tokens, so users must authorize again after expiration.
 
 ## Ashna AI widget
 

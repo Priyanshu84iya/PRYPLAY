@@ -6,19 +6,19 @@
     <meta name="theme-color" content="#09090b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="PRYPLAY" />
-    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.themoviedb.org https://app.ashna.ai; frame-src https://embed.vidrift.net https://cinesrc.st https://www.youtube-nocookie.com https://app.ashna.ai; object-src 'none'; base-uri 'self'" />
-    <meta name="description" content="Discover your next favorite movie or series on PRYPLAY." />
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.themoviedb.org https://graphql.anilist.co https://app.ashna.ai; frame-src https://embed.vidrift.net https://cinesrc.st https://www.youtube-nocookie.com https://app.ashna.ai; object-src 'none'; base-uri 'self'" />
+    <meta name="description" content="Discover movies, series, and anime on PRYPLAY." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="PRYPLAY" />
     <meta property="og:title" content="PRYPLAY — Stories worth staying in for" />
-    <meta property="og:description" content="Discover your next favorite movie or series on PRYPLAY." />
+    <meta property="og:description" content="Discover movies, series, and anime on PRYPLAY." />
     <meta property="og:url" content="https://pryplay.vercel.app/" />
     <meta property="og:image" content="https://pryplay.vercel.app/android-chrome-512x512.png" />
     <meta property="og:image:alt" content="PRYPLAY" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PRYPLAY — Stories worth staying in for" />
-    <meta name="twitter:description" content="Discover your next favorite movie or series on PRYPLAY." />
+    <meta name="twitter:description" content="Discover movies, series, and anime on PRYPLAY." />
     <meta name="twitter:image" content="https://pryplay.vercel.app/android-chrome-512x512.png" />
     <link rel="canonical" href="https://pryplay.vercel.app/" />
     <title>PRYPLAY — Stories worth staying in for</title>
@@ -28,7 +28,7 @@
         "@type": "WebSite",
         "name": "PRYPLAY",
         "url": "https://pryplay.vercel.app/",
-        "description": "Discover your next favorite movie or series on PRYPLAY."
+        "description": "Discover movies, series, and anime on PRYPLAY."
       }
     </script>
     <meta name="msapplication-TileColor" content="#09090b" />
@@ -72,6 +72,10 @@
           <a href="#/tv" data-nav="tv">Shows</a>
           <a href="#/genres" data-nav="genres">Genres</a>
           <a href="#/download" data-nav="download">Download</a>
+          <a class="anime-nav-link" data-anime-nav href="#/anime/categories" data-nav="anime-categories">Genres</a>
+          <a class="anime-nav-link" data-anime-nav href="#/anime/schedule" data-nav="anime-schedule">Schedule</a>
+          <a class="anime-nav-link" data-anime-nav href="#/anime/library" data-nav="anime-library">My Anime</a>
+          <button class="anime-mode-toggle" id="anime-mode-toggle" type="button" aria-pressed="false">Anime Mode</button>
           <div class="language-nav" id="language-nav">
             <button class="language-trigger" id="language-trigger" type="button" aria-expanded="false" aria-controls="language-menu" data-nav="language">Browse by Language <span aria-hidden="true">⌄</span></button>
             <div class="language-menu" id="language-menu" role="menu" aria-label="Browse movies by language">
