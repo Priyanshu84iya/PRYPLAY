@@ -494,16 +494,16 @@ function animeFallbackNotice(message = "AniList is unavailable.") {
 function tmdbGenreId(category, type) {
   const genres = {
     action: { movie: 28, tv: 10759 },
-    romance: { movie: 10749, tv: 10749 },
+    romance: { movie: 10749, tv: 0 },
     adventure: { movie: 12, tv: 10759 },
     fantasy: { movie: 14, tv: 10765 },
     comedy: { movie: 35, tv: 35 },
-    horror: { movie: 27, tv: 27 },
+    horror: { movie: 27, tv: 0 },
     drama: { movie: 18, tv: 18 },
     mystery: { movie: 9648, tv: 9648 },
     "science-fiction": { movie: 878, tv: 10765 },
     supernatural: { movie: 14, tv: 10765 },
-    sports: { movie: 0, tv: 10759 }
+    sports: { movie: 0, tv: 0 }
   };
   return genres[category?.slug]?.[type] || 0;
 }
@@ -525,7 +525,7 @@ async function fetchTmdbAnimeSearchResults(query, filters = {}, category = null)
   const minScore = /^\d{1,3}$/.test(filters.rating || "") ? Number(filters.rating) / 10 : null;
   const status = filters.status === "ongoing" ? "0,2" : filters.status === "completed" ? "3" : "";
   const types = ["tv", "movie"];
-  const useDiscover = Boolean(!queryText || companyId || status || category || year || minScore);
+  const useDiscover = Boolean(!queryText || companyId || status);
   const responses = await Promise.allSettled(types.map(async (type) => {
     if (useDiscover) {
       const categoryId = tmdbGenreId(category, type);
@@ -573,7 +573,7 @@ async function fetchTmdbAnimeSearchResults(query, filters = {}, category = null)
   });
   return [...new Map(filtered.map((item) => [`${item.media_type}:${item.id}`, item])).values()]
     .sort((left, right) => Number(right.popularity || 0) - Number(left.popularity || 0))
-    .map((item) => tmdbAnimeMedia(item, item.media_type));
+    .map((item) => normalizeAnime(tmdbAnimeMedia(item, item.media_type)));
 }
 
 async function findTmdbAnimeByTitle(title, preferredType = "") {
@@ -1902,19 +1902,19 @@ async function renderAnimeHomeFromTmdb(anilistError) {
     heroItems = byRelease.filter((item) => item.backdrop_path).slice(0, 5);
     heroIndex = 0;
     const playbackById = new Map(history.map((entry) => [String(entry.id), entry]));
-    const continueItems = history.filter((entry) => entry.tmdbId && entry.title).map((entry) => tmdbAnimeMedia({
+    const continueItems = history.filter((entry) => entry.tmdbId && entry.title).map((entry) => normalizeAnime(tmdbAnimeMedia({
       id: entry.tmdbId,
       title: entry.title,
       poster_path: entry.poster_path,
       release_date: entry.year,
       vote_average: entry.vote_average,
       media_type: entry.type
-    }, entry.type || "tv", entry.id));
+    }, entry.type || "tv", entry.id)));
     const recommendationHistory = history.filter((entry) => entry.tmdbId && ["tv", "movie"].includes(entry.type));
     const recommendationResults = await Promise.allSettled(recommendationHistory.map(async (entry) => {
         const data = await api(`/${entry.type}/${entry.tmdbId}/recommendations`, { page: 1 });
         return (data.results || []).filter(isJapaneseAnimation)
-          .map((item) => tmdbAnimeMedia({ ...item, media_type: entry.type }, entry.type));
+          .map((item) => normalizeAnime(tmdbAnimeMedia({ ...item, media_type: entry.type }, entry.type)));
       }));
     const recommendationRows = recommendationResults.flatMap((result, index) => {
       if (result.status === "rejected") {
@@ -1926,8 +1926,14 @@ async function renderAnimeHomeFromTmdb(anilistError) {
         ? [animeRowMarkup(`Because You Watched ${watched?.title || "Anime"}`, result.value, { eyebrow: "TMDB TITLE RECOMMENDATIONS" })]
         : [];
     });
-    const thisYear = String(new Date().getFullYear());
-    const thisSeason = items.filter((item) => String(yearOf(item)) === thisYear);
+    const now = new Date();
+    const thisYear = String(now.getFullYear());
+    const currentSeason = ["Winter", "Spring", "Summer", "Fall"][Math.floor(now.getMonth() / 3)];
+    const thisSeason = items.filter((item) => {
+      const release = item.release_date || "";
+      const month = Number(release.slice(5, 7));
+      return String(yearOf(item)) === thisYear && Math.ceil(month / 3) === Math.floor(now.getMonth() / 3) + 1;
+    });
     const popcorn = items.filter((item) => (item.genreIds || []).some((id) => [28, 12, 10759].includes(id)));
     const rows = [
       animeRowMarkup("Continue Watching", continueItems, {
@@ -1939,7 +1945,7 @@ async function renderAnimeHomeFromTmdb(anilistError) {
       animeRowMarkup("Trending Anime", byPopularity, { eyebrow: "JAPANESE ANIMATION ON TMDB" }),
       animeRowMarkup("Top Airing", airing, { eyebrow: "CURRENTLY RELEASING", emptyMessage: "TMDB has no matching currently airing titles right now." }),
       animeRowMarkup("Recently Added", byRelease, { eyebrow: "LATEST RELEASE DATES" }),
-      animeRowMarkup("Popular This Season", thisSeason, { eyebrow: thisYear }),
+      animeRowMarkup("Popular This Season", thisSeason, { eyebrow: `${currentSeason} ${thisYear}` }),
       animeRowMarkup("Upcoming Anime", [], { eyebrow: "UPCOMING", emptyMessage: "AniList airing and upcoming metadata is unavailable while AniList is down." }),
       animeRowMarkup("Top Rated Anime", [...items].sort((left, right) => Number(right.vote_average || 0) - Number(left.vote_average || 0)), { eyebrow: "TMDB COMMUNITY SCORES" }),
       animeRowMarkup("Most Popular Anime", byPopularity, { eyebrow: "TMDB POPULARITY" }),
@@ -2112,10 +2118,13 @@ async function renderAnimeSearchFromTmdb(resultsRoot, query, filters, category, 
   if (!resultsRoot) return;
   try {
     const results = await fetchTmdbAnimeSearchResults(query, filters, category || selectedCategory);
-    const unsupportedCategory = (category || selectedCategory)?.tag;
+    const activeCategory = category || selectedCategory;
+    const unsupportedCategory = activeCategory?.tag || (activeCategory && !tmdbGenreId(activeCategory, "tv") && !tmdbGenreId(activeCategory, "movie"));
     const limitations = [
       "TMDB title search cannot search AniList characters or alternate titles.",
-      unsupportedCategory ? `${(category || selectedCategory).name} is an AniList tag and cannot be verified in TMDB.` : ""
+      unsupportedCategory
+        ? `${activeCategory.name} is not represented by a TMDB genre and cannot be verified in this fallback.`
+        : ""
     ].filter(Boolean).join(" ");
     resultsRoot.innerHTML = `${animeFallbackNotice(`AniList failed: ${anilistError.message || "request unavailable"}. ${limitations}`)}${results.length
       ? `<p class="anime-search-count">${results.length} Japanese animation results${query ? ` for “${escapeHtml(query)}”` : ""}${selectedCategory ? ` in ${escapeHtml(selectedCategory.name)}` : ""}. Results and filters use TMDB metadata.</p><div class="listing-grid">${results.map((item) => animeCardMarkup(item)).join("")}</div>`
@@ -2168,7 +2177,8 @@ async function renderAnimeSchedule() {
       ${groups.size ? [...groups.values()].map(({ date, entries }) => `<section class="anime-schedule-day"><h2>${escapeHtml(date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}</h2><div class="anime-schedule-list">${entries.map((entry) => {
         const media = normalizeAnime(entry.media);
         const time = new Date(entry.airingAt * 1000);
-        return `<article class="anime-airing-card"><a href="#/anime/${media.id}" class="anime-airing-poster">${media.poster_path ? `<img src="${escapeHtml(media.poster_path)}" alt="" loading="lazy" decoding="async">` : ""}</a><div><span class="eyebrow">EPISODE ${Number(entry.episode)}</span><h3><a href="#/anime/${media.id}">${escapeHtml(media.title)}</a></h3><p>${escapeHtml(time.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))} · ${escapeHtml(media.format || "Anime")}</p></div></article>`;
+        const detailHref = animeDetailHash(media.id, { title: media.title });
+        return `<article class="anime-airing-card"><a href="${detailHref}" class="anime-airing-poster">${media.poster_path ? `<img src="${escapeHtml(media.poster_path)}" alt="" loading="lazy" decoding="async">` : ""}</a><div><span class="eyebrow">EPISODE ${Number(entry.episode)}</span><h3><a href="${detailHref}">${escapeHtml(media.title)}</a></h3><p>${escapeHtml(time.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))} · ${escapeHtml(media.format || "Anime")}</p></div></article>`;
       }).join("")}</div></section>`).join("") : '<div class="empty-state"><h2>No upcoming episodes found</h2><p>AniList has not returned upcoming airing entries right now.</p></div>'}
       <p class="anime-attribution">Schedule data provided by <a href="https://anilist.co/" target="_blank" rel="noopener noreferrer">AniList</a>.</p></section>`;
   } catch (error) {
