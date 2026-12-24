@@ -2061,11 +2061,13 @@ async function renderAnimeSearch(query, filters = {}) {
     ? `studioMatches: Studio(search: $studio) { media(sort: [POPULARITY_DESC], page: 1, perPage: 50) { nodes { ${animeQueryFields()} } } }`
     : "";
   const searchVariable = titleQuery ? "$search: String, " : "";
+  const scoreVariable = minScore == null ? "" : ", $minScore: Int";
+  const scoreArgument = minScore == null ? "" : ", averageScore_greater: $minScore";
   const studioVariable = studio ? ", $studio: String" : "";
-  const request = `query (${searchVariable}$genre: String, $tag: String, $status: MediaStatus, $year: Int, $minScore: Int${studioVariable}) {
+  const request = `query (${searchVariable}$genre: String, $tag: String, $status: MediaStatus, $year: Int${scoreVariable}${studioVariable}) {
     titleMatches: Page(page: 1, perPage: 50) {
       pageInfo { total }
-      media(type: ANIME, ${searchArgs}, genre: $genre, tag: $tag, status: $status, seasonYear: $year, averageScore_greater: $minScore, isAdult: false) { ${animeQueryFields()} }
+      media(type: ANIME, ${searchArgs}, genre: $genre, tag: $tag, status: $status, seasonYear: $year${scoreArgument}, isAdult: false) { ${animeQueryFields()} }
     }
     ${characterQuery}
     ${studioQuery}
